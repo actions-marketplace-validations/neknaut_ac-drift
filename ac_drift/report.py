@@ -1,0 +1,156 @@
+"""Render an analysis result as plain text, Markdown (PR comments) or JSON."""
+from __future__ import annotations
+
+import json
+from typing import List
+
+from .analyze import Change, Finding, Hit, Result
+
+
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+def _diff_summary(ch: Change) -> List[str]:
+    parts: List[str] = []
+    for i, old in enumerate(ch.removed_numbers):
+        new = ch.number_map.get(i)
+        parts.append(f"{old.label} → {new.label}" if new else f"−{old.label}")
+    mapped = set(ch.number_map.values()) if ch.number_map else set()
+    parts += [f"+{n.label}" for n in ch.added_numbers if n not in mapped]
+    for s in ch.removed_strings:
+        new = ch.string_map.get(s)
+        parts.append(f'"{s}" → "{new}"' if new is not None else f'−"{s}"')
+    if not ch.string_map:
+        parts += [f'+"{s}"' for s in ch.added_strings]
+    parts += [f"−{w}" for w in ch.removed_words[:8]]
+    return parts
+
+
+def headline(res: Result) -> str:
+    if not res.changes:
+        return "ac-drift: no acceptance criteria changed."
+    statuses = {}
+    for c in res.changes:
+        statuses[c.status] = statuses.get(c.status, 0) + 1
+    what = ", ".join(f"{n} {s}" for s, n in statuses.items())
+    found = res.findings()
+    levels = ", ".join(f"{res.count(l)} {l}" for l in ("high", "medium", "low") if res.count(l))
+    tests = f"{_plural(len(found), 'test')} to review" + (f" ({levels})" if levels else "")
+    return f"ac-drift: {what} · {tests} · scanned {_plural(res.files, 'file')}, {_plural(res.tests, 'test')}"
+
+
+# -- text ---------------------------------------------------------------------------
+
+
+def _hit_text(hit: Hit) -> List[str]:
+    if hit.kind == "word":
+        return [f"{hit.code} removed word: {hit.found}"]
+    lines = [f"{hit.line:>5} | {hit.code}"]
+    note = {"boundary": f"boundary of {hit.found}", "name": f"test name uses {hit.found}"}.get(hit.kind)
+    detail = "; ".join(x for x in (note, hit.suggest) if x)
+    if detail:
+        lines.append(f"{'':>5} | {detail}")
+    return lines
+
+
+def render_text(res: Result) -> str:
+    out = [headline(res)]
+    for ch in res.changes:
+        out.append("")
+        out.append(f"{ch.label}  {ch.status}")
+        if ch.old:
+            out.append(f"  - {ch.old.text}")
+        if ch.new:
+            out.append(f"  + {ch.new.text}")
+        diff = _diff_summary(ch)
+        if diff:
+            out.append(f"  diff: {'  '.join(diff)}")
+        for f in ch.findings:
+            out.append(f"  {f.confidence.upper():<7} {f.path}:{f.line}  {f.test}")
+            for hit in f.hits:
+                out += [f"          {x}" for x in _hit_text(hit)]
+        if ch.old and not ch.findings and (ch.removed_numbers or ch.removed_strings or ch.removed_words):
+            out.append("  no test seems to assert the old wording")
+        if ch.untested:
+            out.append(f"  untested: {', '.join(ch.untested)} (no test uses this yet)")
+    if res.changes and res.unchanged:
+        out.append("")
+        out.append(f"{_plural(res.unchanged, 'criterion')} unchanged.".replace("criterions", "criteria"))
+    return "\n".join(out) + "\n"
+
+
+# -- markdown -----------------------------------------------------------------------
+
+
+def _code(text: str) -> str:
+    text = text.replace("|", "\\|")
+    return f"`` {text} ``" if "`" in text else f"`{text}`"
+
+
+def render_markdown(res: Result) -> str:
+    out = ["## ac-drift", "", headline(res).replace("ac-drift: ", "")]
+    for ch in res.changes:
+        out += ["", f"### {ch.label} · {ch.status}"]
+        if ch.old:
+            out.append(f"> ~~{ch.old.text}~~" if ch.new else f"> ~~{ch.old.text}~~ (removed)")
+        if ch.new:
+            out.append(f"> {ch.new.text}")
+        diff = _diff_summary(ch)
+        if diff:
+            out += ["", "Changed: " + ", ".join(_code(d) for d in diff)]
+        if ch.findings:
+            out += ["", "| Confidence | Test | Evidence | Suggested |", "|---|---|---|---|"]
+            for f in ch.findings:
+                for i, hit in enumerate(f.hits):
+                    first = i == 0
+                    conf = f"**{f.confidence}**" if first else ""
+                    test = f"{_code(f.test)}<br>{f.path}:{hit.line}" if first else f"{f.path}:{hit.line}"
+                    if hit.kind == "word":
+                        evidence = f"{hit.code} removed word {_code(hit.found)}"
+                    else:
+                        evidence = _code(hit.code) + (" (boundary)" if hit.kind == "boundary" else "")
+                    out.append(f"| {conf} | {test} | {evidence} | {_code(hit.suggest) if hit.suggest else ''} |")
+        if ch.untested:
+            out += ["", "Untested: " + ", ".join(_code(u) for u in ch.untested)]
+    return "\n".join(out) + "\n"
+
+
+# -- json ---------------------------------------------------------------------------
+
+
+def _finding(f: Finding) -> dict:
+    return {
+        "path": f.path, "test": f.test, "line": f.line, "end": f.end, "score": f.score,
+        "confidence": f.confidence, "context": f.context,
+        "hits": [
+            {"line": h.line, "kind": h.kind, "code": h.code, "matches": h.found, "suggest": h.suggest}
+            for h in f.hits
+        ],
+    }
+
+
+def to_dict(res: Result) -> dict:
+    return {
+        "summary": {
+            "changed_criteria": len(res.changes), "unchanged_criteria": res.unchanged,
+            "files": res.files, "tests": res.tests, "findings": len(res.findings()),
+            "high": res.count("high"), "medium": res.count("medium"), "low": res.count("low"),
+        },
+        "criteria": [
+            {
+                "id": ch.label, "status": ch.status,
+                "old": ch.old.text if ch.old else None, "new": ch.new.text if ch.new else None,
+                "old_line": ch.old.line if ch.old else None, "new_line": ch.new.line if ch.new else None,
+                "removed": {"numbers": [n.label for n in ch.removed_numbers], "strings": ch.removed_strings, "words": ch.removed_words},
+                "added": {"numbers": [n.label for n in ch.added_numbers], "strings": ch.added_strings, "words": ch.added_words},
+                "findings": [_finding(f) for f in ch.findings],
+                "untested": ch.untested,
+            }
+            for ch in res.changes
+        ],
+    }
+
+
+def render_json(res: Result) -> str:
+    return json.dumps(to_dict(res), ensure_ascii=False, indent=2) + "\n"

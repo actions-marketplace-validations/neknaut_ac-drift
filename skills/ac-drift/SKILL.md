@@ -1,0 +1,48 @@
+---
+name: ac-drift
+description: Use when acceptance criteria, a user story or a spec changed and the tests may still check the old behaviour. Finds tests that assert the old criteria, confirms each one, and proposes the updated assertion.
+---
+
+# ac-drift
+
+When a product owner edits an acceptance criterion, the code and its tests often keep
+following the old wording, and everything stays green. This skill finds those tests.
+
+## 1. Get the old and new criteria
+
+- AC file in git: old = the base branch version, new = the working tree.
+- AC pasted in chat or in a ticket: write both versions to temporary `.md` files,
+  one criterion per bullet. Keep IDs such as `AC1:` if they exist.
+
+## 2. Run the scanner
+
+```bash
+# pip install git+https://github.com/neknaut/ac-drift   (or run from a clone)
+python -m ac_drift OLD.md NEW.md --repo <project> --format json --min-confidence low
+python -m ac_drift --ac docs/story.md --base origin/main --repo . --format json --min-confidence low
+```
+
+The JSON lists each changed criterion with `findings` (test, file, line, matching
+evidence, suggested replacement) and `untested` (new values no test uses yet).
+The scanner only matches literals and words; it does not understand the code.
+
+## 3. Confirm every finding
+
+For each finding, open the test and decide:
+
+- **Stale**: the test asserts the old behaviour. Propose the edit. Use the
+  `suggest` field as a starting point, but check that it really is the expected value
+  (fees, rounding and boundaries often need more than a find-and-replace).
+- **Still valid**: the value or word is used for an unrelated reason. Say why in one line.
+- **Unsure**: say what you would need to know.
+
+Then look for stale tests the scanner cannot see: values computed from a constant,
+fixtures, snapshots, mocks and helpers. Search for the names of constants that hold the
+old value (for example `FREE_SHIPPING_FROM = 500_000` in the code under test).
+
+## 4. Report
+
+Group by criterion. For each one: the change in one line, stale tests with the proposed
+edit, tests kept and why, and new behaviour that has no test yet (from `untested`).
+Do not edit files unless the user asked for fixes. If they did, change the tests and the
+code under test together, run the test suite, and report what passed and what failed.

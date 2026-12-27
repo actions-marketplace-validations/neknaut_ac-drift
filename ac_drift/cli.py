@@ -1,0 +1,110 @@
+"""Command line entry point: ``ac-drift OLD NEW`` or ``ac-drift --ac FILE --base REF``."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+from typing import List, Optional
+
+from . import __version__
+from .analyze import CONFIDENCE, analyze
+from .report import render_json, render_markdown, render_text
+
+
+def _read(path: str) -> str:
+    with open(path, encoding="utf-8-sig") as fh:
+        return fh.read()
+
+
+def _git(args: List[str], cwd: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", *args], cwd=cwd, capture_output=True)
+
+
+def git_show(ref: str, path: str) -> str:
+    """File contents at ``ref``; empty if the file did not exist there yet."""
+    abspath = os.path.abspath(path)
+    folder = os.path.dirname(abspath)
+    top = _git(["rev-parse", "--show-toplevel"], folder)
+    if top.returncode != 0:
+        raise SystemExit(f"ac-drift: {path} is not inside a git repository")
+    root = top.stdout.decode().strip()
+    rel = os.path.relpath(abspath, root).replace(os.sep, "/")
+    shown = _git(["show", f"{ref}:{rel}"], root)
+    if shown.returncode != 0:
+        err = shown.stderr.decode(errors="replace").strip()
+        if "does not exist" in err or "exists on disk, but not in" in err:
+            return ""
+        raise SystemExit(f"ac-drift: git show {ref}:{rel} failed: {err}")
+    return shown.stdout.decode("utf-8-sig", errors="replace")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="ac-drift",
+        description="Find tests that still assert acceptance criteria that have changed.",
+        epilog="examples:\n"
+               "  ac-drift story-v1.md story-v2.md --repo .\n"
+               "  ac-drift --ac docs/checkout.md --base origin/main --format md",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    p.add_argument("old", nargs="?", help="file with the old acceptance criteria")
+    p.add_argument("new", nargs="?", help="file with the new acceptance criteria")
+    p.add_argument("--ac", metavar="FILE", help="AC file tracked in git: compare --base with the working tree (or --head)")
+    p.add_argument("--base", default="HEAD", metavar="REF", help="git ref holding the old AC (default: HEAD)")
+    p.add_argument("--head", metavar="REF", help="git ref holding the new AC (default: the file on disk)")
+    p.add_argument("--repo", "-C", default=".", metavar="DIR", help="where to look for tests (default: .)")
+    p.add_argument("--include", action="append", default=[], metavar="GLOB", help="scan these files as tests (repeatable)")
+    p.add_argument("--exclude", action="append", default=[], metavar="GLOB", help="skip these files (repeatable)")
+    p.add_argument("--glossary", metavar="JSON", help='extra word mappings, e.g. {"đơn hàng": "order"}')
+    p.add_argument("--format", "-f", choices=["text", "md", "json"], default="text")
+    p.add_argument("--min-confidence", choices=["low", "medium", "high"], default="medium",
+                   help="hide weaker findings (default: medium)")
+    p.add_argument("--fail-on", choices=["never", "low", "medium", "high"], default="never",
+                   help="exit 1 when a finding at this level or above exists (for CI)")
+    p.add_argument("--version", action="version", version=f"ac-drift {__version__}")
+    return p
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8")  # type: ignore[attr-defined]
+        except (AttributeError, ValueError):
+            pass
+
+    parser = build_parser()
+    args = parser.parse_args(argv)
+
+    if args.ac:
+        if args.old or args.new:
+            parser.error("use either OLD NEW or --ac, not both")
+        old_text = git_show(args.base, args.ac)
+        new_text = git_show(args.head, args.ac) if args.head else _read(args.ac)
+    elif args.old and args.new:
+        old_text, new_text = _read(args.old), _read(args.new)
+    else:
+        parser.error("give OLD and NEW files, or --ac FILE")
+
+    glossary = None
+    if args.glossary:
+        with open(args.glossary, encoding="utf-8-sig") as fh:
+            glossary = json.load(fh)
+        if not isinstance(glossary, dict):
+            parser.error("--glossary must be a JSON object")
+
+    if not os.path.exists(args.repo):
+        parser.error(f"--repo {args.repo} does not exist")
+
+    result = analyze(old_text, new_text, args.repo, include=args.include, exclude=args.exclude,
+                     glossary=glossary, min_confidence=args.min_confidence)
+
+    render = {"text": render_text, "md": render_markdown, "json": render_json}[args.format]
+    sys.stdout.write(render(result))
+
+    if args.fail_on != "never":
+        floor = CONFIDENCE[args.fail_on]
+        if any(CONFIDENCE[f.confidence] >= floor for f in result.findings()):
+            return 1
+    return 0

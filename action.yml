@@ -1,0 +1,47 @@
+name: ac-drift
+description: Flag tests that still assert acceptance criteria changed in a pull request.
+author: neknaut
+branding:
+  icon: alert-triangle
+  color: orange
+
+inputs:
+  ac-files:
+    description: Acceptance-criteria files to compare, separated by spaces or newlines.
+    required: true
+  base:
+    description: Git ref holding the old criteria. Defaults to the pull request base.
+    required: false
+    default: ""
+  repo:
+    description: Folder to scan for tests.
+    required: false
+    default: "."
+  fail-on:
+    description: Fail the step when a finding reaches this level (never, low, medium, high).
+    required: false
+    default: "never"
+  min-confidence:
+    description: Hide findings below this level (low, medium, high).
+    required: false
+    default: "medium"
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        AC_FILES: ${{ inputs.ac-files }}
+        AC_BASE: ${{ inputs.base || github.event.pull_request.base.sha || 'HEAD~1' }}
+        AC_REPO: ${{ inputs.repo }}
+        AC_FAIL_ON: ${{ inputs.fail-on }}
+        AC_MIN: ${{ inputs.min-confidence }}
+        PYTHONPATH: ${{ github.action_path }}
+      run: |
+        status=0
+        for f in $AC_FILES; do
+          python3 -m ac_drift --ac "$f" --base "$AC_BASE" --repo "$AC_REPO" \
+            --min-confidence "$AC_MIN" --fail-on "$AC_FAIL_ON" --format md \
+            | tee -a "$GITHUB_STEP_SUMMARY" || status=1
+        done
+        exit $status

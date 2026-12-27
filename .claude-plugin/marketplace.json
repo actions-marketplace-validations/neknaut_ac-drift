@@ -1,0 +1,11 @@
+{
+  "name": "ac-drift",
+  "owner": { "name": "neknaut" },
+  "plugins": [
+    {
+      "name": "ac-drift",
+      "source": "./",
+      "description": "Find tests that still assert acceptance criteria that have changed, then fix or confirm them."
+    }
+  ]
+}

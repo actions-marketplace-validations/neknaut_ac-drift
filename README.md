@@ -1,0 +1,178 @@
+# ac-drift
+
+**The PO changed one sentence. 40 tests are still green. 3 of them are checking the wrong thing.**
+
+`ac-drift` compares two versions of your acceptance criteria and points at the tests that
+still assert the old behaviour, with the line, the evidence and the value it should become.
+No tags, no traceability matrix, no setup: give it the old AC, the new AC and your repo.
+
+```console
+$ ac-drift ac/v1.md ac/v2.md --repo .
+ac-drift: 3 changed, 1 added · 4 tests to review (2 high, 2 medium) · scanned 1 file, 5 tests
+
+AC1  changed
+  - Orders from 500,000đ get free shipping.
+  + Orders from 300,000đ get free shipping.
+  diff: 500,000 → 300,000
+  HIGH    tests/test_shipping.py:9  test_free_shipping_at_threshold
+             10 | assert shipping_fee(500_000) == 0
+                | 500_000 → 300_000
+  MEDIUM  tests/test_shipping.py:13  test_fee_just_below_threshold
+             14 | assert shipping_fee(499_999) == 30_000
+                | boundary of 500,000; 499_999 → 299_999
+  untested: 300,000 (no test uses this yet)
+
+AC3  changed
+  - Guest users can check out without an account.
+  + Only signed-in users can check out.
+  diff: −account  −guest
+  MEDIUM  tests/test_shipping.py:21  test_guest_checkout_allowed
+          test name mentions removed word: guest
+
+AC4  changed
+  - The coupon code "FREESHIP" waives the fee for any order.
+  + The coupon code "SHIPFREE" waives the fee for any order.
+  diff: "FREESHIP" → "SHIPFREE"
+  HIGH    tests/test_shipping.py:25  test_coupon_waives_fee
+             26 | assert shipping_fee(50_000, coupon="FREESHIP") == 0
+                | "FREESHIP" → "SHIPFREE"
+  untested: "SHIPFREE" (no test uses this yet)
+
+AC5  added
+  + Free shipping is capped at 3 orders per day per user.
+  diff: +3
+  untested: 3 (no test uses this yet)
+```
+
+All five tests in that example pass. That is the problem: when the code and the tests were
+both written against the old criterion, nothing turns red. You can run it yourself from
+[`examples/shipping`](examples/shipping).
+
+## Install
+
+Python 3.9+, no dependencies.
+
+```bash
+pipx install git+https://github.com/neknaut/ac-drift
+# or
+pip install git+https://github.com/neknaut/ac-drift
+```
+
+## Use
+
+```bash
+# two files
+ac-drift story-old.md story-new.md --repo .
+
+# an AC file tracked in git: compare the base branch with your working tree
+ac-drift --ac docs/stories/checkout.md --base origin/main
+
+# Markdown for a PR comment, JSON for tools and agents
+ac-drift --ac docs/checkout.md --base origin/main --format md
+ac-drift old.md new.md --format json
+
+# fail CI when a likely stale test is found
+ac-drift --ac docs/checkout.md --base origin/main --fail-on medium
+```
+
+| Option | |
+|---|---|
+| `--repo DIR` | where to look for tests (default `.`) |
+| `--ac FILE --base REF [--head REF]` | read the old (and optionally new) version from git |
+| `--format text\|md\|json` | output format |
+| `--min-confidence low\|medium\|high` | hide weaker findings (default `medium`) |
+| `--fail-on never\|low\|medium\|high` | exit 1 when a finding reaches this level |
+| `--include GLOB` / `--exclude GLOB` | override which files count as tests |
+| `--glossary FILE.json` | extra word mappings, e.g. `{"hội viên": "member"}` |
+
+### Writing criteria
+
+Anything readable works: bullets, numbered lists, `AC1:` lines, `## AC1` headings, or
+Gherkin `Scenario:` blocks. When criteria have IDs, old and new are paired by ID;
+otherwise by wording.
+
+## What it catches
+
+| The AC says | The test has | Found as |
+|---|---|---|
+| `500,000đ`, `500.000đ`, `500k`, `0.5 triệu` | `500_000`, `500000`, `5e5` | value |
+| `30%` | `0.3` | value |
+| `30 minutes` | `1800` (seconds) or `1800000` (ms) | value |
+| `from 500,000đ` | `499_999`, `500_001` | boundary |
+| `"FREESHIP"` | `coupon="FREESHIP"` | string |
+| `Guest users can …` (removed) | `test_guest_checkout_allowed` | word |
+| numbers in messages | `'Free shipping over 500k'` → suggests `300k` | value |
+
+It reads tests in Python, JavaScript/TypeScript, Go, Java, Kotlin, C#, Ruby, PHP, Rust,
+Swift, Scala, Dart and Gherkin `.feature` files, and splits them into individual tests,
+so each finding points at one test, not one file.
+
+### Criteria in another language
+
+Numbers and quoted strings mean the same thing in any language, and a built-in glossary
+maps common Vietnamese domain words to the English names used in code (`đơn hàng` → order,
+`miễn phí vận chuyển` → free shipping, `khách` → guest …). The Vietnamese criteria in
+[`examples/shipping/ac/v1.vi.md`](examples/shipping/ac/v1.vi.md) produce the same findings
+as the English ones. Add your own terms with `--glossary`.
+
+### How confidence works
+
+Each test gets points for literals that match the old criterion (more when they sit on an
+assertion or test-data line), for removed words in its name or body, and for vocabulary it
+shares with the criterion. A test that shares no words with the criterion never goes above
+`low`, however many numbers match, so `30` in a chess clock test does not get flagged
+because a session timeout changed from 30 to 15 minutes.
+
+## GitHub Action
+
+```yaml
+on: pull_request
+jobs:
+  ac-drift:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: neknaut/ac-drift@main
+        with:
+          ac-files: docs/stories/checkout.md docs/stories/refunds.md
+          fail-on: high
+```
+
+The report goes to the job summary.
+
+## Claude Code skill
+
+The scanner matches text, so it can be wrong. The bundled skill has an agent run it, open
+every flagged test, decide whether it is really stale, and propose the fix; it also looks
+for what text matching cannot see, such as values computed from constants and fixtures.
+
+```text
+/plugin marketplace add neknaut/ac-drift
+/plugin install ac-drift@ac-drift
+```
+
+Or copy [`skills/ac-drift`](skills/ac-drift) into `.claude/skills/`.
+
+## Limits
+
+- It matches literals and words. It does not run or understand your code: a test that
+  computes `THRESHOLD - 1` from a constant is found only if the constant is in a test file.
+- A rewrite with no numbers, strings or distinctive words in common gives little to match.
+- Small numbers (`1`, `3`) appear everywhere, so they count for less.
+- Findings are leads, not verdicts. Read them, or let the skill do it.
+
+## Development
+
+```bash
+python -m unittest discover -s tests -t .
+python -m ac_drift examples/shipping/ac/v1.md examples/shipping/ac/v2.md --repo examples/shipping
+```
+
+Issues and pull requests are welcome, especially test-framework layouts it splits badly and
+glossaries for other languages.
+
+## License
+
+[MIT](LICENSE)
