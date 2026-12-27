@@ -1,0 +1,48 @@
+name: Missed or wrong finding
+description: ac-drift flagged an unrelated test, or missed a stale one.
+labels: [accuracy]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What happened
+      options:
+        - It flagged a test that is unrelated to the change (false positive)
+        - It missed a test that still checks the old criterion (false negative)
+        - The suggested value is wrong
+        - The confidence level looks wrong
+    validations:
+      required: true
+  - type: textarea
+    id: old
+    attributes:
+      label: Old criterion
+      render: markdown
+    validations:
+      required: true
+  - type: textarea
+    id: new
+    attributes:
+      label: New criterion
+      render: markdown
+    validations:
+      required: true
+  - type: textarea
+    id: test
+    attributes:
+      label: The test
+      description: The test function, trimmed to what matters. Remove anything private.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: ac-drift output
+      description: Run with `--min-confidence low` and paste the part about this criterion.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      placeholder: ac-drift --version
