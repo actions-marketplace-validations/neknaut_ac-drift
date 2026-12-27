@@ -1,6 +1,7 @@
 import unittest
 
-from ac_drift.text import Lexicon, code_literals, format_like, parse_numbers, quoted_strings
+from ac_drift.text import (Lexicon, code_literals, comparisons, contains_phrase, format_like, negations,
+                           parse_numbers, quoted_strings)
 
 
 def values(text):
@@ -19,6 +20,22 @@ class NumberTests(unittest.TestCase):
 
     def test_decimals(self):
         self.assertEqual(values("rate 1,5 and 3.14 and 0.125"), [1.5, 3.14, 0.125])
+
+    def test_grouping_and_decimals_together(self):
+        self.assertEqual(values("$1,500.50, 1.500,50 EUR and 1,000,000.5"), [1500.5, 1500.5, 1000000.5])
+
+    def test_odd_digits_do_not_crash(self):
+        self.assertEqual(values("0.001.235"), [1235])
+        self.assertEqual(values("9" * 400), [])
+        self.assertEqual(code_literals("x = 1e999", "#")[0], [])
+
+    def test_attached_m_is_million_but_metres_are_not(self):
+        self.assertEqual(values("5m and 100 m"), [5000000, 100])
+
+    def test_time_is_compared_as_time(self):
+        hour, sixty, seconds = parse_numbers("1 hour, 60 minutes, 60 seconds")
+        self.assertTrue(hour.same_as(sixty))
+        self.assertFalse(sixty.same_as(seconds))
 
     def test_scale_words(self):
         self.assertEqual(values("500k"), [500000])
@@ -49,7 +66,28 @@ class FormatLikeTests(unittest.TestCase):
         self.assertEqual(format_like("500000.0", 300000), "300000.0")
 
 
+    def test_grouped_decimals(self):
+        self.assertEqual(format_like("1,500.50", 1200), "1,200.00")
+        self.assertEqual(format_like("1.500,50", 1200.5), "1.200,50")
+
+
+class MeaningTests(unittest.TestCase):
+    def test_comparisons(self):
+        self.assertEqual(comparisons("from 5"), comparisons("at least 5"))
+        self.assertEqual(comparisons("no more than 5"), ["at most"])
+        self.assertEqual(comparisons("takes 10 min"), [])
+        self.assertNotEqual(comparisons("từ 5"), comparisons("trên 5"))
+
+    def test_negations(self):
+        self.assertEqual([negations(t) for t in ("Guests can pay", "Guests can't pay", "no more than 5", "chi phí 5", "chỉ khách")],
+                         [0, 1, 0, 0, 1])
+
+
 class StringAndCodeTests(unittest.TestCase):
+    def test_contains_phrase(self):
+        self.assertTrue(contains_phrase("status: ok!", "ok"))
+        self.assertFalse(contains_phrase("token", "ok"))
+
     def test_quoted_strings(self):
         self.assertEqual(quoted_strings('code "FREESHIP" or `VIP10`'), ["FREESHIP", "VIP10"])
         self.assertEqual(quoted_strings("the user's cart isn't empty"), [])

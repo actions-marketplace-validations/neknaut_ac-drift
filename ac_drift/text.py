@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, Iterator, List, Optional, Set, Tuple
 
 
 def fold(text: str) -> str:
@@ -186,10 +186,13 @@ _CURRENCY = {"d", "vnd", "dong", "usd", "eur", "dollar"}
 
 _NUM_RE = re.compile(
     r"(?<![\w.,])"
-    r"(?P<n>\d{1,3}(?P<sep>[.,])\d{3}(?:(?P=sep)\d{3})*(?!\d)(?![.,]\d)"
+    r"(?P<n>\d{1,3}(?P<sep>[.,])\d{3}(?:(?P=sep)\d{3})*(?P<dec>(?!(?P=sep))[.,]\d+)?(?!\d)(?![.,]\d)"
     r"|\d+(?:[.,]\d+)?)"
     r"(?:\s?(?P<u>%|[a-z]+))?"
 )
+
+
+MAX_NUMBER = 1e18  # longer digit strings are hashes and keys; 1e999 is infinity
 
 
 @dataclass(frozen=True)
@@ -219,6 +222,33 @@ class Num:
     def weak(self) -> bool:
         """Small numbers (0, 1, 3...) show up everywhere; trust them less."""
         return abs(self.value) < 10
+
+    @property
+    def kind(self) -> str:
+        return "%" if self.unit == "%" else "time" if self.unit in _TIME else ""
+
+    @property
+    def quantity(self) -> float:
+        """The value in a common unit, so that 1 hour equals 60 minutes."""
+        return self.value * _TIME[self.unit] if self.unit in _TIME else self.value
+
+    def same_as(self, other: "Num") -> bool:
+        if self.kind == other.kind:
+            return close(self.quantity, other.quantity)
+        # "30 minutes" reworded as "30" is probably the same; "30%" and "30" are not.
+        return "%" not in (self.kind, other.kind) and close(self.value, other.value)
+
+    def convert(self, factor: float, new: "Num") -> Optional[float]:
+        """What a literal written as ``self.value * factor`` becomes when the rule says ``new``.
+
+        1800 (30 minutes in seconds) becomes 3600 for "1 hour", not 60.
+        """
+        if self.kind != new.kind:
+            return None
+        if self.kind != "time" or not self.quantity:
+            return new.value * factor
+        value = self.value * factor * new.quantity / self.quantity
+        return value if is_int(value) or self.unit == new.unit else None
 
     @property
     def label(self) -> str:
@@ -274,18 +304,38 @@ def _make_num(raw: str, base: float, unit: str, suffix: str = "") -> Num:
                suffix=suffix if (unit == "%" or unit in _SCALE) else "")
 
 
-def parse_numbers(text: str) -> List[Num]:
-    """Numbers in prose: '500.000đ', '500,000', '500k', '2 triệu', '30%', '30 phút'."""
-    out: List[Num] = []
-    for m in _NUM_RE.finditer(fold(text)):
-        n, sep = m.group("n"), m.group("sep")
-        if sep and not n.startswith("0" + sep):
+def _find_numbers(folded: str) -> Iterator[Tuple[int, int, Num]]:
+    """(start, end, number) including the unit when it is one we know."""
+    for m in _NUM_RE.finditer(folded):
+        n, sep, dec = m.group("n"), m.group("sep"), m.group("dec")
+        if dec:
+            base = float(n[:-len(dec)].replace(sep, "") + "." + dec[1:])  # 1,500.50 or 1.500,50
+        elif sep and (n.count(sep) > 1 or not n.startswith("0" + sep)):
             base = float(n.replace(sep, ""))  # thousands grouping
         else:
             base = float(n.replace(",", "."))
-        unit = _unit_key(m.group("u") or "")
-        out.append(_make_num(n, base, unit, m.group("u") or ""))
-    return out
+        if base > MAX_NUMBER:
+            continue
+        word = m.group("u") or ""
+        unit = _unit_key(word)
+        if unit == "m" and m.start("u") > m.end("n"):
+            unit = ""  # "5m" is five million, "100 m" is a distance
+        yield m.start(), m.end() if unit else m.end("n"), _make_num(n, base, unit, word)
+
+
+def parse_numbers(text: str) -> List[Num]:
+    """Numbers in prose: '500.000đ', '500,000', '500k', '2 triệu', '30%', '30 phút'."""
+    return [n for _, _, n in _find_numbers(fold(text))]
+
+
+def without_numbers(text: str) -> str:
+    """The sentence with every number (and unit) replaced by '#'."""
+    folded = fold(text)
+    out, last = [], 0
+    for start, end, _ in _find_numbers(folded):
+        out.append(folded[last:start] + "#")
+        last = end
+    return " ".join(("".join(out) + folded[last:]).split())
 
 
 def close(a: float, b: float) -> bool:
@@ -304,6 +354,10 @@ def format_num(value: float) -> str:
 
 def format_like(raw: str, value: float) -> str:
     """Write ``value`` the way ``raw`` was written: 500_000 -> 300_000, 500.000 -> 300.000."""
+    both = re.search(r"\d([.,])\d{3}(?!\1)[.,](\d+)$", raw)
+    if both:  # 1,500.50 or 1.500,50
+        text = f"{value:,.{len(both.group(2))}f}"
+        return text if both.group(1) == "," else text.translate(str.maketrans(",.", ".,"))
     if is_int(value):
         iv = int(round(value))
         digits = str(abs(iv))
@@ -343,6 +397,44 @@ def quoted_strings(text: str) -> List[str]:
     return out
 
 
+def contains_phrase(text: str, phrase: str) -> bool:
+    """``phrase`` as whole words: 'OK' is in 'status: OK' but not in 'BOOKED'."""
+    left = r"(?<!\w)" if phrase[:1].isalnum() else ""
+    right = r"(?!\w)" if phrase[-1:].isalnum() else ""
+    return bool(phrase) and re.search(left + re.escape(phrase) + right, text) is not None
+
+
+# --------------------------------------------------------------------------
+# Words that flip or shift the meaning of a rule
+# --------------------------------------------------------------------------
+
+_COMPARISONS = {
+    "at least": ("at least", "or more", "and above", "and up", "minimum", "min", "from", "starting at",
+                 "it nhat", "toi thieu", "tro len", "tu"),
+    "more than": ("more than", "greater than", "over", "above", "exceeds", "exceed", "exceeding", "tren", "hon", "vuot"),
+    "at most": ("at most", "no more than", "not more than", "up to", "or less", "or fewer", "maximum", "max", "within",
+                "toi da", "khong qua", "nhieu nhat", "tro xuong", "trong vong"),
+    "less than": ("less than", "fewer than", "below", "under", "duoi", "it hon"),
+    "before": ("before", "truoc"),
+    "after": ("after", "sau"),
+}
+_COMPARISON_OF = {phrase: name for name, phrases in _COMPARISONS.items() for phrase in phrases}
+_COMPARISON_RE = re.compile(
+    r"(?<!\w)(" + "|".join(sorted(map(re.escape, _COMPARISON_OF), key=len, reverse=True)) + r")(?!\w)")
+_NEGATION_RE = re.compile(
+    r"(?<!\w)(?:not|no|never|cannot|without|neither|nor|unless|except|only|\w+n['’]t|khong|chua|chi(?! phi)|ngoai tru)(?!\w)")
+
+
+def comparisons(text: str) -> List[str]:
+    """Comparisons in order, by meaning: 'from 5' and 'at least 5' both give 'at least'."""
+    return [_COMPARISON_OF[m] for m in _COMPARISON_RE.findall(without_numbers(text))]  # drops "10 min"
+
+
+def negations(text: str) -> int:
+    """How many words limit or negate the sentence ('no more than' is a comparison)."""
+    return len(_NEGATION_RE.findall(_COMPARISON_RE.sub(" ", fold(text))))
+
+
 # --------------------------------------------------------------------------
 # Literals in code
 # --------------------------------------------------------------------------
@@ -370,7 +462,9 @@ def code_literals(line: str, comment: str) -> Tuple[List[Tuple[str, float]], Lis
     for m in _CODE_NUM_RE.finditer(rest):
         raw = m.group(1)
         try:
-            nums.append((raw, float(raw.replace("_", ""))))
+            value = float(raw.replace("_", ""))
         except ValueError:
             continue
+        if value <= MAX_NUMBER:
+            nums.append((raw, value))
     return nums, strings

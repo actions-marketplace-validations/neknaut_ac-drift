@@ -6,7 +6,8 @@ from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 from .criteria import Criterion, is_unchanged, pair_criteria, parse_criteria
 from .scan import Unit, collect_units
-from .text import Lexicon, Num, close, fold, format_like, is_int, parse_numbers, quoted_strings
+from .text import (Lexicon, Num, close, comparisons, contains_phrase, fold, format_like, is_int, negations,
+                   parse_numbers, quoted_strings, without_numbers)
 
 CONFIDENCE = {"low": 1, "medium": 2, "high": 3}
 
@@ -15,6 +16,7 @@ W_VALUE_STRONG, W_VALUE = 4, 2
 W_BOUNDARY_STRONG, W_BOUNDARY = 3, 1
 W_STRING_STRONG, W_STRING = 4, 2
 W_NAME_VALUE = 3
+W_MEANING = 2
 LITERAL_CAP = 8
 HIGH, MEDIUM, LOW = 6, 4, 2
 
@@ -22,7 +24,7 @@ HIGH, MEDIUM, LOW = 6, 4, 2
 @dataclass
 class Hit:
     line: int
-    kind: str  # value | boundary | string | name | word
+    kind: str  # value | boundary | string | name | word | meaning
     code: str
     found: str  # what in the old AC it matches
     suggest: Optional[str] = None
@@ -54,6 +56,9 @@ class Change:
     removed_words: List[str] = field(default_factory=list)
     added_words: List[str] = field(default_factory=list)
     context: Set[str] = field(default_factory=set)
+    meaning: str = ""  # negation | comparison | condition: the rule changed without losing a value
+    meaning_text: str = ""  # the same, for people
+    kept_numbers: List[Num] = field(default_factory=list)  # suspicious when the comparison changed
     elsewhere: Set[int] = field(default_factory=set)
     findings: List[Finding] = field(default_factory=list)
     untested: List[str] = field(default_factory=list)
@@ -82,29 +87,57 @@ class Result:
 def _unique(nums: List[Num]) -> List[Num]:
     out: List[Num] = []
     for n in nums:
-        if not any(close(n.value, m.value) and n.unit == m.unit for m in out):
+        if not any(n.same_as(m) and n.unit == m.unit for m in out):
             out.append(n)
     return out
 
 
-def _diff(old: Optional[Criterion], new: Optional[Criterion], all_new_values: List[float],
-          all_new_words: Set[str], lex: Lexicon) -> Change:
-    status = "changed" if old and new else ("removed" if old else "added")
-    on = _unique(parse_numbers(old.text)) if old else []
-    nn = _unique(parse_numbers(new.text)) if new else []
-    ch = Change(status=status, old=old, new=new)
-    ch.removed_numbers = [x for x in on if not any(close(x.value, y.value) for y in nn)]
-    ch.added_numbers = [y for y in nn if not any(close(x.value, y.value) for x in on)]
+def _diff_numbers(ch: Change, old_text: str, new_text: str) -> None:
+    on, nn = parse_numbers(old_text), parse_numbers(new_text)
+    if on and len(on) == len(nn) and without_numbers(old_text) == without_numbers(new_text):
+        # Same sentence, other numbers: compare place by place, which also catches a swap.
+        moved: List[Tuple[Num, Num]] = []
+        for x, y in zip(on, nn):
+            if not x.same_as(y) and not any(x.same_as(a) for a, _ in moved):
+                moved.append((x, y))
+        ch.removed_numbers = [x for x, _ in moved]
+        ch.added_numbers = [y for _, y in moved]
+        ch.number_map = dict(enumerate(ch.added_numbers))
+        return
+    on, nn = _unique(on), _unique(nn)
+    ch.removed_numbers = [x for x in on if not any(x.same_as(y) for y in nn)]
+    ch.added_numbers = [y for y in nn if not any(x.same_as(y) for x in on)]
     if len(ch.removed_numbers) == len(ch.added_numbers):
         ch.number_map = dict(enumerate(ch.added_numbers))
+
+
+def _diff_meaning(ch: Change, old_text: str, new_text: str) -> None:
+    """Notice rules that changed although nothing disappeared: 'can' -> 'cannot', 'from' -> 'over'."""
+    before, after = comparisons(old_text), comparisons(new_text)
+    if negations(old_text) != negations(new_text):
+        ch.meaning, ch.meaning_text = "negation", "negation or restriction changed"
+    elif before != after and parse_numbers(old_text) and parse_numbers(new_text):
+        ch.meaning = "comparison"
+        ch.meaning_text = f"comparison: {', '.join(before) or 'none'} → {', '.join(after) or 'none'}"
+        ch.kept_numbers = [n for n in _unique(parse_numbers(old_text))
+                           if not any(n is r or n.same_as(r) for r in ch.removed_numbers)]
+    elif ch.added_words and not (ch.removed_numbers or ch.removed_strings or ch.removed_words):
+        ch.meaning, ch.meaning_text = "condition", "new wording: " + ", ".join(ch.added_words[:8])
+
+
+def _diff(old: Optional[Criterion], new: Optional[Criterion], all_new_numbers: List[Num],
+          all_new_words: Set[str], lex: Lexicon) -> Change:
+    status = "changed" if old and new else ("removed" if old else "added")
+    ch = Change(status=status, old=old, new=new)
+    _diff_numbers(ch, old.text if old else "", new.text if new else "")
     ch.elsewhere = {
-        i for i, x in enumerate(ch.removed_numbers) if any(close(x.value, v) for v in all_new_values)
+        i for i, x in enumerate(ch.removed_numbers) if any(x.same_as(v) for v in all_new_numbers)
     }
 
     os_ = quoted_strings(old.text) if old else []
     ns_ = quoted_strings(new.text) if new else []
-    ch.removed_strings = [s for s in os_ if fold(s) not in {fold(t) for t in ns_}]
-    ch.added_strings = [s for s in ns_ if fold(s) not in {fold(t) for t in os_}]
+    ch.removed_strings = [s for s in os_ if s not in ns_]
+    ch.added_strings = [s for s in ns_ if s not in os_]
     if len(ch.removed_strings) == len(ch.added_strings):
         ch.string_map = dict(zip(ch.removed_strings, ch.added_strings))
 
@@ -116,16 +149,18 @@ def _diff(old: Optional[Criterion], new: Optional[Criterion], all_new_values: Li
     ch.removed_words = sorted((okw - nkw) - all_new_words - in_strings)
     ch.added_words = sorted(nkw - okw)
     ch.context = okw
+    if old and new:
+        _diff_meaning(ch, old.text, new.text)
     return ch
 
 
-def _match(value: float, ch: Change) -> Optional[Tuple[int, float, float]]:
-    """(index of removed number, factor, boundary delta) for a literal, or None."""
-    for i, n in enumerate(ch.removed_numbers):
+def _match(value: float, numbers: List[Num]) -> Optional[Tuple[int, float, float]]:
+    """(index of the number, factor, boundary delta) for a literal, or None."""
+    for i, n in enumerate(numbers):
         for alt, factor in n.alts:
             if close(value, alt):
                 return i, factor, 0.0
-    for i, n in enumerate(ch.removed_numbers):
+    for i, n in enumerate(numbers):
         if n.weak:
             continue
         for alt, factor in n.alts:
@@ -137,100 +172,163 @@ def _match(value: float, ch: Change) -> Optional[Tuple[int, float, float]]:
     return None
 
 
-def _number_hit(line_no: int, code: str, shown: str, write: Callable[[float], str],
-                m: Tuple[int, float, float], strong: bool, ch: Change, name: bool = False) -> Tuple[Hit, int]:
-    idx, factor, delta = m
-    old = ch.removed_numbers[idx]
-    if name:
-        kind, weight = "name", W_NAME_VALUE
-    elif delta:
-        kind, weight = "boundary", W_BOUNDARY_STRONG if strong else W_BOUNDARY
-    else:
-        kind, weight = "value", W_VALUE_STRONG if strong else W_VALUE
-    if old.weak or idx in ch.elsewhere:
-        weight = max(1, weight // 2)
-    suggest = None
-    new = ch.number_map.get(idx)
-    if new is not None:
-        suggest = f"{shown} → {write(new.value * factor + delta)}"
-    return Hit(line=line_no, kind=kind, code=code.strip()[:200], found=old.label, suggest=suggest), weight
+def _has_string(raw: str, folded: str, s: str, others: List[str]) -> bool:
+    """Does a literal contain ``s``? If ``others`` differ only by case, case decides."""
+    if any(fold(s) == fold(o) for o in others):
+        return contains_phrase(raw, s)
+    return contains_phrase(folded, fold(s))
+
+
+class _Scorer:
+    """Collects the evidence that one test still checks the old version of one criterion."""
+
+    def __init__(self, ch: Change, unit: Unit):
+        self.ch = ch
+        self.unit = unit
+        self.hits: Dict[Tuple[int, str], Hit] = {}
+        self.literal = 0
+        self.cap = LOW + 1  # raised by each hit to the highest score it can justify
+        values = [v for ln in unit.lines for _, v in ln.nums] + [n.value for ln in unit.lines for n in ln.string_nums]
+        values += [n.value for n in unit.name_nums]
+        # Removed numbers whose replacement is already in the test: it was probably updated.
+        self.updated = {i for i, new in ch.number_map.items()
+                        if any(close(v, alt) for v in values for alt, _ in new.alts)}
+
+    def add(self, hit: Hit, weight: int, cap: int) -> None:
+        self.cap = max(self.cap, cap)
+        first = self.hits.get((hit.line, hit.kind))
+        if first is None:
+            self.hits[(hit.line, hit.kind)] = hit
+            self.literal += weight
+            return
+        for name in ("found", "suggest"):  # several values on one line: one hit that names them all
+            have, more = getattr(first, name), getattr(hit, name)
+            if more and more not in (have or "").split(", "):
+                setattr(first, name, f"{have}, {more}" if have else more)
+
+    def number(self, line_no: int, code: str, shown: str, value: float, write: Callable[[float], str],
+               strong: bool, name: bool = False) -> None:
+        ch = self.ch
+        m = _match(value, ch.removed_numbers)
+        if not m:
+            self.kept_number(line_no, code, value, strong)
+            return
+        idx, factor, delta = m
+        old, new = ch.removed_numbers[idx], ch.number_map.get(idx)
+        is_new = [d for n in ch.added_numbers for alt, _ in n.alts for d in (0.0, 1.0, -1.0) if close(value, alt + d)]
+        if delta and is_new:
+            return  # 19 is next to the old 18, but it is also the new limit
+        if name:
+            kind, weight = "name", W_NAME_VALUE
+        elif delta:
+            kind, weight = "boundary", W_BOUNDARY_STRONG if strong else W_BOUNDARY
+        else:
+            kind, weight = "value", W_VALUE_STRONG if strong else W_VALUE
+        cap = 99
+        ambiguous = 0.0 in is_new  # "30 minutes" -> "30 seconds": a bare 30 fits both
+        doubtful = ambiguous or idx in self.updated
+        if old.weak or idx in ch.elsewhere or doubtful:
+            weight = max(1, weight // 2)
+        if doubtful:
+            cap = HIGH - 1
+        if idx in self.updated and is_new and not ambiguous:
+            cap = MEDIUM - 1  # 18 -> 19: a test with both checks 18 as the value just below
+        target = old.convert(factor, new) if new is not None else None
+        suggest = f"{shown} → {write(target + delta)}" if target is not None and not ambiguous else None
+        self.add(Hit(line_no, kind, code.strip()[:200], old.label, suggest), weight, cap)
+
+    def kept_number(self, line_no: int, code: str, value: float, strong: bool) -> None:
+        """After 'from 18' -> 'over 18' the 18 is the same, but what happens at 18 is not."""
+        if self.ch.meaning != "comparison":
+            return
+        m = _match(value, self.ch.kept_numbers)
+        if m:
+            label = self.ch.kept_numbers[m[0]].label
+            self.add(Hit(line_no, "meaning", code.strip()[:200], label), 2 if strong else 1, HIGH - 1)
+
+    def string(self, line_no: int, code: str, raw: str, folded: str, strong: bool) -> None:
+        ch = self.ch
+        for s in ch.removed_strings:
+            if not _has_string(raw, folded, s, ch.added_strings):
+                continue
+            new = ch.string_map.get(s)
+            if any(fold(s) != fold(t) and contains_phrase(fold(t), fold(s)) and fold(t) in folded
+                   for t in ch.added_strings):
+                continue  # the literal already has the new, longer text
+            updated = new is not None and any(
+                _has_string(r, f, new, ch.removed_strings) for ln in self.unit.lines for r, f in ln.strings)
+            weight = W_STRING_STRONG if strong else W_STRING
+            suggest = f'"{s}" → "{new}"' if new is not None else None
+            self.add(Hit(line_no, "string", code.strip()[:200], f'"{s}"', suggest),
+                     weight // 2 if updated else weight, HIGH - 1 if updated else 99)
+
+    def finding(self) -> Optional[Finding]:
+        ch, unit = self.ch, self.unit
+        if ch.removed_numbers or ch.removed_strings or ch.kept_numbers:
+            for ln in unit.lines:
+                for raw, value in ln.nums:
+                    self.number(ln.no, ln.text, raw, value, lambda v, r=raw: format_like(r, v), ln.strong)
+                for n in ln.string_nums:
+                    self.number(ln.no, ln.text, n.text, n.value, n.written, ln.strong)
+                for raw, folded in ln.strings:
+                    self.string(ln.no, ln.text, raw, folded, ln.strong)
+            for n in unit.name_nums:
+                self.number(unit.start, unit.name, n.text, n.value, n.written, True, name=True)
+        literal = min(self.literal, LITERAL_CAP)
+        hits = list(self.hits.values())
+
+        removed = set(ch.removed_words)
+        in_name = sorted(removed & unit.name_tokens)
+        in_body = sorted((removed & unit.tokens) - set(in_name))
+        words = min(2 * len(in_name), 4) + min(len(in_body), 2)
+        ctx = sorted(ch.context & unit.tokens)
+
+        meaning = 0
+        if literal == 0 and (words == 0 or len(ctx) < 2):
+            # Nothing old left to look for; fall back to tests that are clearly about this rule.
+            named = len(ch.context & unit.name_tokens)
+            if not (ch.meaning and named >= 2 and 2 * len(ctx) >= len(ch.context)):
+                return None
+            meaning = W_MEANING
+            self.cap = HIGH - 1 if ch.meaning != "condition" else MEDIUM - 1
+            hits.append(Hit(unit.start, "meaning", unit.name, ", ".join(ctx)))
+        if in_name or in_body:
+            where = "test name" if in_name else "test body"
+            hits.append(Hit(unit.start, "word", f"{where} mentions", ", ".join(in_name + in_body)))
+            self.cap = 99
+        score = min(literal + words + meaning + min(len(ctx), 3), self.cap)
+        # A test that shares no vocabulary with the criterion is probably about something else,
+        # however many numbers happen to match.
+        if len(ctx) == 0:
+            score = min(score, MEDIUM - 1)
+        elif len(ctx) == 1 and hits and all(h.kind == "meaning" for h in hits):
+            score = min(score, MEDIUM - 1)  # the number did not even change; one word is too little
+        elif len(ctx) == 1 and not in_name:
+            score = min(score, HIGH - 1)
+        if unit.name.startswith("("):
+            score = min(score, HIGH - 1)  # not inside a recognised test function
+        if score >= HIGH:
+            conf = "high"
+        elif score >= MEDIUM:
+            conf = "medium"
+        elif score >= LOW:
+            conf = "low"
+        else:
+            return None
+        return Finding(unit.path, unit.name, unit.start, unit.end, score, conf, hits, ctx)
 
 
 def _score(ch: Change, unit: Unit) -> Optional[Finding]:
-    hits: List[Hit] = []
-    seen: Set[Tuple[int, str, str]] = set()
-    literal = 0
-
-    def add(hit: Hit, weight: int) -> None:
-        nonlocal literal
-        key = (hit.line, hit.kind, hit.code if hit.kind != "string" else hit.found)
-        if key in seen:
-            return
-        seen.add(key)
-        hits.append(hit)
-        literal += weight
-
-    if ch.removed_numbers or ch.removed_strings:
-        for ln in unit.lines:
-            for raw, value in ln.nums:
-                m = _match(value, ch)
-                if m:
-                    add(*_number_hit(ln.no, ln.text, raw, lambda v, r=raw: format_like(r, v), m, ln.strong, ch))
-            for n in ln.string_nums:
-                m = _match(n.value, ch)
-                if m:
-                    add(*_number_hit(ln.no, ln.text, n.text, n.written, m, ln.strong, ch))
-            for raw, folded in ln.strings:
-                for s in ch.removed_strings:
-                    if fold(s) and fold(s) in folded:
-                        new = ch.string_map.get(s)
-                        suggest = f'"{s}" → "{new}"' if new is not None else None
-                        add(Hit(ln.no, "string", ln.text.strip()[:200], f'"{s}"', suggest),
-                            W_STRING_STRONG if ln.strong else W_STRING)
-        for n in unit.name_nums:
-            m = _match(n.value, ch)
-            if m:
-                add(*_number_hit(unit.start, unit.name, n.text, n.written, m, True, ch, name=True))
-    literal = min(literal, LITERAL_CAP)
-
-    removed = set(ch.removed_words)
-    in_name = sorted(removed & unit.name_tokens)
-    in_body = sorted((removed & unit.tokens) - set(in_name))
-    words = min(2 * len(in_name), 4) + min(len(in_body), 2)
-    ctx = sorted(ch.context & unit.tokens)
-
-    if literal == 0 and (words == 0 or len(ctx) < 2):
-        return None
-    if in_name or in_body:
-        where = "test name" if in_name else "test body"
-        hits.append(Hit(unit.start, "word", f"{where} mentions", ", ".join(in_name + in_body)))
-    score = literal + words + min(len(ctx), 3)
-    # A test that shares no vocabulary with the criterion is probably about something else,
-    # however many numbers happen to match.
-    if len(ctx) == 0:
-        score = min(score, MEDIUM - 1)
-    elif len(ctx) == 1 and not in_name:
-        score = min(score, HIGH - 1)
-    if unit.name.startswith("("):
-        score = min(score, HIGH - 1)  # not inside a recognised test function
-    if score >= HIGH:
-        conf = "high"
-    elif score >= MEDIUM:
-        conf = "medium"
-    elif score >= LOW:
-        conf = "low"
-    else:
-        return None
-    return Finding(unit.path, unit.name, unit.start, unit.end, score, conf, hits, ctx)
+    return _Scorer(ch, unit).finding()
 
 
-def _untested(ch: Change, values: Set[float], strings: List[str]) -> List[str]:
+def _untested(ch: Change, values: Set[float], strings: List[Tuple[str, str]]) -> List[str]:
     out: List[str] = []
     for n in ch.added_numbers:
         if not any(round(alt, 6) in values for alt, _ in n.alts):
             out.append(n.label)
     for s in ch.added_strings:
-        if not any(fold(s) in p for p in strings):
+        if not any(_has_string(raw, folded, s, ch.removed_strings) for raw, folded in strings):
             out.append(f'"{s}"')
     return out
 
@@ -253,7 +351,7 @@ def analyze_history(old_texts: Sequence[str], new_text: str, root: str = ".", *,
     """
     lex = Lexicon(glossary)
     new_c = parse_criteria(new_text)
-    all_new_values = [n.value for c in new_c for n in parse_numbers(c.text)]
+    all_new_numbers = [n for c in new_c for n in parse_numbers(c.text)]
     all_new_words: Set[str] = set()
     for c in new_c:
         all_new_words |= lex.keywords(c.text)
@@ -266,7 +364,7 @@ def analyze_history(old_texts: Sequence[str], new_text: str, root: str = ".", *,
             if o and n and is_unchanged(o, n):
                 unchanged += index == 0
                 continue
-            changes.append(_diff(o, n, all_new_values, all_new_words, lex))
+            changes.append(_diff(o, n, all_new_numbers, all_new_words, lex))
         versions.append(changes)
 
     if not any(versions):
@@ -274,13 +372,13 @@ def analyze_history(old_texts: Sequence[str], new_text: str, root: str = ".", *,
 
     units, files = collect_units(root, lex, include, exclude)
     pool_values: Set[float] = set()
-    pool_strings: List[str] = []
+    pool_strings: List[Tuple[str, str]] = []
     for u in units:
         for ln in u.lines:
             pool_values.update(round(v, 6) for _, v in ln.nums)
             pool_values.update(round(n.value, 6) for n in ln.string_nums)
-            pool_strings.extend(f for _, f in ln.strings)
-            pool_strings.append(fold(ln.text))
+            pool_strings.extend(ln.strings)
+            pool_strings.append((ln.text, fold(ln.text)))
 
     floor = CONFIDENCE[min_confidence]
     seen_hits: Set[Tuple[str, str, int, str, str]] = set()

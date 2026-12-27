@@ -56,7 +56,7 @@ your code uses:
 | `--min-confidence low\|medium\|high` | hide weaker findings (default `medium`; lowered to `--fail-on` if that is weaker) |
 
 The JSON has a `summary` (counts) and a `criteria` list. Each criterion has `id`,
-`status`, `old`, `new`, `removed`, `added`, `untested` and `findings`; each finding has
+`status`, `earlier`, `old`, `new`, `removed`, `added`, `meaning`, `untested` and `findings`; each finding has
 `path`, `test`, `line`, `end`, `score`, `confidence`, `context` (shared words) and `hits`
 (`line`, `kind`, `code`, `matches`, `suggest`).
 
