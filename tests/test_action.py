@@ -17,12 +17,22 @@ def read(name):
         return fh.read()
 
 
+def bullets(name):
+    return read(name).split("\n", 2)[2]  # without the title, which would end a section
+
+
 class ActionTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.summary = os.path.join(self.tmp.name, "summary.md")
         self.output = os.path.join(self.tmp.name, "output.txt")
+
+        self.history = []  # earlier issue bodies GitHub knows about, oldest first
+        patcher = mock.patch.object(action, "issue_revisions",
+                                    side_effect=lambda *a: [(str(i), b) for i, b in enumerate(self.history)])
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def run_action(self, event=None, event_name="", **inputs):
         env = {"GITHUB_STEP_SUMMARY": self.summary, "GITHUB_OUTPUT": self.output,
@@ -100,8 +110,41 @@ class ActionTests(unittest.TestCase):
         self.assertEqual(out["findings"], "0")  # everything is new: nothing can be stale
 
     def test_comment_failure_is_a_warning(self):
-        event = {"action": "edited", "changes": {"body": {"from": "## Acceptance criteria\n" + read("v1.md")}},
-                 "issue": {"number": 7, "body": "## Acceptance criteria\n" + read("v2.md")}}
-        with mock.patch.object(action, "upsert_comment", side_effect=action.GitHubError("403")):
+        event = {"action": "edited", "changes": {"body": {"from": "## Acceptance criteria\n" + bullets("v1.md")}},
+                 "issue": {"number": 7, "body": "## Acceptance criteria\n" + bullets("v2.md")}}
+        with mock.patch.object(action, "upsert_comment", side_effect=action.GitHubError("403")) as post:
             code, _ = self.run_action(event, "issues")
+        post.assert_called_once()
         self.assertEqual(code, 0)
+
+    def test_drift_from_an_earlier_edit_is_kept(self):
+        head = "## Acceptance criteria\n- AC1: Orders from "
+        v1, v2, v3 = (head + t for t in ("500,000đ get free shipping.\n", "300,000đ get free shipping.\n",
+                                         "300,000đ always get free shipping.\n"))
+        self.history = [v1, v2, v3]
+        event = {"action": "edited", "changes": {"body": {"from": v2}}, "issue": {"number": 1, "body": v3}}
+        with mock.patch.object(action, "upsert_comment") as post:
+            self.run_action(event, "issues")
+        self.assertIn("500_000 → 300_000", post.call_args[0][3])
+        self.assertIn("in an earlier edit", post.call_args[0][3])
+
+    def test_unreadable_history_falls_back_to_the_event(self):
+        event = {"action": "edited", "changes": {"body": {"from": "## Acceptance criteria\n" + bullets("v1.md")}},
+                 "issue": {"number": 7, "body": "## Acceptance criteria\n" + bullets("v2.md")}}
+        with mock.patch.object(action, "issue_revisions", side_effect=action.GitHubError("403")), \
+                mock.patch.object(action, "upsert_comment"):
+            _, out = self.run_action(event, "issues")
+        self.assertEqual(out["high"], "2")
+
+    def test_bad_input_is_an_error(self):
+        env = {"AC_FAIL_ON": "hihg", "GITHUB_EVENT_NAME": ""}
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, env), contextlib.redirect_stdout(out):
+            self.assertEqual(action.main(), 2)
+        self.assertIn("::error::", out.getvalue())
+
+    def test_reverted_criteria_refresh_an_existing_comment(self):
+        v1 = os.path.join(DEMO, "ac", "v1.md")
+        with mock.patch.object(action, "upsert_comment") as post:
+            self.run_action({"pull_request": {"number": 5}}, "pull_request", old=v1, new=v1, comment="true")
+        self.assertEqual(post.call_args[1], {"create": False})

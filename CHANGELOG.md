@@ -6,6 +6,28 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Issue edits are compared with every earlier version of the issue, not only the previous one.
+  Before, a second small edit replaced the comment and lost the tests found by the first.
+  `--issue-old` accepts `all` and defaults to it.
+- `--fail-on` (and `fail-on`) below the minimum confidence now lowers the minimum; before, it
+  had no effect.
+- The headline counts each test once.
+
+### Fixed
+
+- "✅ Acceptance Criteria", "3. Acceptance criteria", "User acceptance criteria",
+  "Acceptance criteria:" and HTML headings are recognised; "Acceptance testing notes" is not.
+- A version with the criteria heading is no longer compared with the whole text of one without.
+- Reports longer than GitHub's comment limit are shortened instead of rejected.
+- @mentions and HTML in criteria are neutralised in Markdown reports.
+- Only comments by a bot or by people of the repository are updated, not any comment holding
+  the ac-drift marker.
+- A pull request comment is refreshed when the criteria change is reverted.
+- A misspelled Action input is reported instead of causing a traceback.
+- GitHub Enterprise Server: the GraphQL address is derived correctly from `GITHUB_API_URL`.
+
 ## [0.2.2] - 2026-12-27
 
 ### Changed
@@ -76,5 +98,4 @@ All notable changes are listed here. The format follows
 [Unreleased]: https://github.com/neknaut/ac-drift/compare/v0.2.2...HEAD
 [0.2.2]: https://github.com/neknaut/ac-drift/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/neknaut/ac-drift/compare/v0.2.0...v0.2.1
-[0.2.0]: https://github.com/neknaut/ac-drift/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/neknaut/ac-drift/releases/tag/v0.1.0
+[0.2.0]: https://github.com/neknaut/ac-drift/releases/tag/v0.2.0

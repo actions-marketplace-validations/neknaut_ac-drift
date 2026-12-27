@@ -6,11 +6,11 @@ import json
 import os
 import subprocess
 import sys
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 from . import __version__
-from .analyze import CONFIDENCE, analyze
-from .github import GitHubError, issue_revisions, parse_issue_ref, pick_old, select_section
+from .analyze import CONFIDENCE, analyze_history
+from .github import GitHubError, earlier_texts, issue_revisions, parse_issue_ref, pick_old, select_sections
 from .report import render_json, render_markdown, render_text
 
 
@@ -71,8 +71,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--head", metavar="REF", help="git ref holding the new AC (default: the file on disk)")
     p.add_argument("--issue", metavar="OWNER/REPO#N",
                    help="GitHub issue or PR: compare its body with an earlier version (needs a token or `gh`)")
-    p.add_argument("--issue-old", default="previous", metavar="WHICH",
-                   help="earlier version to compare with: previous (default), first, or a date like 2026-12-01")
+    p.add_argument("--issue-old", default="all", metavar="WHICH",
+                   help="earlier version to compare with: all (default), previous, first, or a date like 2026-12-01")
     p.add_argument("--section", metavar="HEADING",
                    help='only read the part under this heading (default: an "Acceptance criteria" heading if any)')
     p.add_argument("--repo", "-C", default=".", metavar="DIR", help="where to look for tests (default: .)")
@@ -102,13 +102,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     if sources > 1:
         parser.error("use only one of: OLD NEW, --ac FILE, --issue REF")
     try:
-        old_text, new_text = _load(parser, args)
+        old_texts, new_text = _load(parser, args)
     except InputError as exc:
         parser.exit(2, f"ac-drift: {exc}\n")
 
     try:
-        old_text = select_section(old_text, args.section)
-        new_text = select_section(new_text, args.section)
+        old_texts, new_text = select_sections(old_texts, new_text, args.section)
     except ValueError as exc:
         parser.exit(2, f"ac-drift: {exc}\n")
 
@@ -120,15 +119,21 @@ def main(argv: Optional[List[str]] = None) -> int:
             parser.exit(2, f"ac-drift: --glossary: {exc}\n")
         if not isinstance(glossary, dict):
             parser.error("--glossary must be a JSON object")
-    return _run(parser, args, old_text, new_text, glossary)
+    return _run(parser, args, old_texts, new_text, glossary)
 
 
-def _load(parser: argparse.ArgumentParser, args: argparse.Namespace):
+def _load(parser: argparse.ArgumentParser, args: argparse.Namespace) -> Tuple[List[str], str]:
+    """(earlier versions, newest first; current version)."""
     if args.issue:
         try:
             owner, repo, number = parse_issue_ref(args.issue)
             revisions = issue_revisions(owner, repo, number)
-            old_text, new_text = pick_old(revisions, args.issue_old), revisions[-1][1]
+            new_text = revisions[-1][1]
+            if len(revisions) == 1:
+                print(f"ac-drift: {args.issue} has never been edited, nothing to compare", file=sys.stderr)
+            if args.issue_old == "all":
+                return earlier_texts(revisions, new_text) or [new_text], new_text
+            old_text = pick_old(revisions, args.issue_old)
         except (ValueError, GitHubError) as exc:
             parser.exit(2, f"ac-drift: {exc}\n")
     elif args.ac:
@@ -138,16 +143,21 @@ def _load(parser: argparse.ArgumentParser, args: argparse.Namespace):
         old_text, new_text = _read(args.old), _read(args.new)
     else:
         parser.error("give OLD and NEW files, --ac FILE or --issue REF")
-    return old_text, new_text
+    return [old_text], new_text
 
 
-def _run(parser: argparse.ArgumentParser, args: argparse.Namespace, old_text: str, new_text: str,
+def _run(parser: argparse.ArgumentParser, args: argparse.Namespace, old_texts: List[str], new_text: str,
          glossary: Optional[dict]) -> int:
     if not os.path.exists(args.repo):
         parser.error(f"--repo {args.repo} does not exist")
 
-    result = analyze(old_text, new_text, args.repo, include=args.include, exclude=args.exclude,
-                     glossary=glossary, min_confidence=args.min_confidence)
+    # Failing on something the report hides would be a riddle, so --fail-on also shows it.
+    min_confidence = args.min_confidence
+    if args.fail_on != "never" and CONFIDENCE[args.fail_on] < CONFIDENCE[min_confidence]:
+        min_confidence = args.fail_on
+
+    result = analyze_history(old_texts, new_text, args.repo, include=args.include, exclude=args.exclude,
+                             glossary=glossary, min_confidence=min_confidence)
 
     render = {"text": render_text, "md": render_markdown, "json": render_json}[args.format]
     sys.stdout.write(render(result))

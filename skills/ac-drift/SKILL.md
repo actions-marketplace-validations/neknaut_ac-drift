@@ -11,8 +11,8 @@ following the old wording, and everything stays green. This skill finds those te
 ## 1. Get the old and new criteria
 
 - AC file in git: old = the base branch version, new = the working tree.
-- AC in a GitHub issue or PR: use `--issue owner/repo#N`; it compares the body with the
-  version before the last edit (`--issue-old first` or a date for older ones).
+- AC in a GitHub issue or PR: use `--issue owner/repo#N`; it compares the body with
+  every earlier version (`--issue-old previous`, `first` or a date for just one).
 - AC pasted in chat or in another tracker: write both versions to temporary `.md` files,
   one criterion per bullet. Keep IDs such as `AC1:` if they exist.
 

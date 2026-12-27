@@ -51,6 +51,13 @@ def _api_url() -> str:
     return os.environ.get("GITHUB_API_URL", "https://api.github.com").rstrip("/")
 
 
+def _graphql_url() -> str:
+    if os.environ.get("GITHUB_GRAPHQL_URL"):
+        return os.environ["GITHUB_GRAPHQL_URL"]
+    # GitHub Enterprise Server: REST is /api/v3 but GraphQL is /api/graphql.
+    return re.sub(r"/v3$", "", _api_url()) + "/graphql"
+
+
 def request(method: str, url: str, tok: str, body: Optional[dict] = None) -> Any:
     """One GitHub API call. Kept in one place so tests can replace it."""
     data = json.dumps(body).encode() if body is not None else None
@@ -66,8 +73,8 @@ def request(method: str, url: str, tok: str, body: Optional[dict] = None) -> Any
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode(errors="replace")[:300]
         raise GitHubError(f"{method} {url} failed: {exc.code} {detail}") from None
-    except urllib.error.URLError as exc:
-        raise GitHubError(f"{method} {url} failed: {exc.reason}") from None
+    except OSError as exc:  # URLError, and timeouts while reading
+        raise GitHubError(f"{method} {url} failed: {getattr(exc, 'reason', exc)}") from None
     return json.loads(raw) if raw else None
 
 
@@ -96,7 +103,7 @@ def issue_revisions(owner: str, repo: str, number: int, tok: Optional[str] = Non
     the text the issue was created with.
     """
     tok = tok or token()
-    url = os.environ.get("GITHUB_GRAPHQL_URL", _api_url() + "/graphql")
+    url = _graphql_url()
     data = request("POST", url, tok, {
         "query": _REVISIONS_QUERY, "variables": {"owner": owner, "repo": repo, "number": number},
     })
@@ -126,6 +133,15 @@ def _parse_time(value: str) -> datetime:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 
 
+def earlier_texts(revisions: List[Revision], current: str) -> List[str]:
+    """Every distinct earlier body, newest first, without the current one."""
+    out: List[str] = []
+    for _, body in reversed(revisions):
+        if body != current and body not in out:
+            out.append(body)
+    return out
+
+
 def pick_old(revisions: List[Revision], which: str = "previous") -> str:
     """The body to compare against the current one: 'previous', 'first', or as of a date."""
     if which == "previous":
@@ -140,8 +156,18 @@ def pick_old(revisions: List[Revision], which: str = "previous") -> str:
 # -- comments -------------------------------------------------------------------------
 
 
-def upsert_comment(owner: str, repo: str, number: int, body: str, tok: Optional[str] = None) -> str:
-    """Create the ac-drift comment on an issue or PR, or update the one already there."""
+def _is_ours(comment: dict) -> bool:
+    """Anyone can paste the marker; only update comments from a bot or from the repo's own people."""
+    return ((comment.get("user") or {}).get("type") == "Bot"
+            or comment.get("author_association") in ("OWNER", "MEMBER", "COLLABORATOR"))
+
+
+def upsert_comment(owner: str, repo: str, number: int, body: str, tok: Optional[str] = None,
+                   create: bool = True) -> str:
+    """Create the ac-drift comment on an issue or PR, or update the one already there.
+
+    With ``create=False`` only an existing comment is touched.
+    """
     tok = tok or token()
     body = f"{COMMENT_MARKER}\n{body}"
     base = f"{_api_url()}/repos/{owner}/{repo}"
@@ -149,12 +175,14 @@ def upsert_comment(owner: str, repo: str, number: int, body: str, tok: Optional[
     while True:
         comments = request("GET", f"{base}/issues/{number}/comments?per_page=100&page={page}", tok) or []
         for c in comments:
-            if COMMENT_MARKER in (c.get("body") or ""):
+            if (c.get("body") or "").startswith(COMMENT_MARKER) and _is_ours(c):
                 request("PATCH", f"{base}/issues/comments/{c['id']}", tok, {"body": body})
                 return "updated"
         if len(comments) < 100:
             break
         page += 1
+    if not create:
+        return "no"
     request("POST", f"{base}/issues/{number}/comments", tok, {"body": body})
     return "created"
 
@@ -162,35 +190,81 @@ def upsert_comment(owner: str, repo: str, number: int, body: str, tok: Optional[
 # -- picking the criteria out of a larger document ------------------------------------
 
 _HEADING_RE = re.compile(r"^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
+_HTML_HEADING_RE = re.compile(r"^\s*<h([1-6])[^>]*>(.*?)</h\1>\s*$", re.I)
 _BOLD_HEADING_RE = re.compile(r"^\s*(?:\*\*|__)(.+?)(?:\*\*|__)\s*:?\s*$")
-_AC_TITLES = ("acceptance criteria", "acceptance criterion", "acceptance", "tieu chi chap nhan",
-              "dieu kien chap nhan", "definition of done", "ac")
+_PLAIN_HEADING_RE = re.compile(r"^\s*([^\s|>*+-][^|]{1,60}):\s*$")
+_FENCE_RE = re.compile(r"^\s*(```|~~~)")
+_CRITERION_RE = re.compile(r"^(?:ac|sc|req|r|us|tc|scenario)[-_ .]?\d", re.I)
+_BOLD_LEVEL = 7
+
+# Tried in order, so "Definition of done" is only used when nothing is called acceptance criteria.
+_AC_TITLES = (
+    re.compile(r"\bacceptance criteri(?:a|on)\b|\btieu chi (?:chap nhan|nghiem thu)\b|\bdieu kien chap nhan\b"),
+    re.compile(r"^(?:acceptance|acs?)$"),
+    re.compile(r"^definition of done\b"),
+)
+
+
+def _title(text: str) -> str:
+    """'3. ✅ Acceptance Criteria:' -> 'acceptance criteria'."""
+    return re.sub(r"^[\W\d_]+|[\W_]+$", "", fold(re.sub(r"<[^>]+>", "", text)))
+
+
+def _headings(lines: List[str]) -> List[Tuple[int, int, str, bool]]:
+    """(line index, level, title, plain) for each heading outside code fences."""
+    out: List[Tuple[int, int, str, bool]] = []
+    fenced = False
+    for i, line in enumerate(lines):
+        if _FENCE_RE.match(line):
+            fenced = not fenced
+            continue
+        if fenced:
+            continue
+        m = _HEADING_RE.match(line)
+        if m:
+            out.append((i, len(m.group(1)), _title(m.group(2)), False))
+            continue
+        m = _HTML_HEADING_RE.match(line)
+        if m:
+            out.append((i, int(m.group(1)), _title(m.group(2)), False))
+            continue
+        m = _BOLD_HEADING_RE.match(line)
+        if m:
+            out.append((i, _BOLD_LEVEL, _title(m.group(1)), False))
+            continue
+        m = _PLAIN_HEADING_RE.match(line)
+        if m:
+            out.append((i, _BOLD_LEVEL, _title(m.group(1)), True))
+    return out
 
 
 def find_section(text: str, wanted: Optional[str] = None) -> Optional[str]:
     """The text under the acceptance-criteria heading, or None if there is no such heading.
 
-    ``wanted`` picks a heading by name; without it, the first heading that looks like
-    "Acceptance criteria" (in English or Vietnamese) is used.
+    ``wanted`` picks a heading by name; without it, the heading that looks most like
+    "Acceptance criteria" (in English or Vietnamese) is used. Markdown, HTML, bold-line and
+    "Acceptance criteria:" headings count, with or without an emoji or number in front.
     """
     lines = text.splitlines()
-    titles = (fold(wanted).strip(),) if wanted else _AC_TITLES
-    start = level = None
-    for i, line in enumerate(lines):
-        m = _HEADING_RE.match(line)
-        bold = None if m else _BOLD_HEADING_RE.match(line)
-        if not (m or bold):
+    headings = _headings(lines)
+    if wanted:
+        if not _title(wanted):
+            return None
+        patterns: Tuple["re.Pattern[str]", ...] = (re.compile(r"^" + re.escape(_title(wanted))),)
+    else:
+        patterns = _AC_TITLES
+    for pattern in patterns:
+        matches = [(pos, h) for pos, h in enumerate(headings) if h[2] and pattern.search(h[2])]
+        if not matches:
             continue
-        title = fold((m.group(2) if m else bold.group(1))).strip(" :")
-        this_level = len(m.group(1)) if m else 7
-        if start is not None:
-            if this_level <= level:
-                return "\n".join(lines[start:i])
-            continue
-        if any(title == t or (len(t) > 3 and title.startswith(t)) for t in titles):
-            start, level = i + 1, this_level
-    if start is not None:
-        return "\n".join(lines[start:])
+        # A heading that says just that beats one that mentions it; "...criteria:" lines come last.
+        pos, (start, level, _, _) = min(
+            matches, key=lambda m: (not pattern.fullmatch(m[1][2]), m[1][3], m[0]))
+        for end, other, name, plain in headings[pos + 1:]:
+            # "Orders:" or "**AC2**" inside the section are part of it, not the next section.
+            if other <= level and not plain and not _CRITERION_RE.match(name):
+                return "\n".join(lines[start + 1:end])
+        return "\n".join(lines[start + 1:])
     return None
 
 
@@ -205,3 +279,21 @@ def select_section(text: str, wanted: Optional[str] = None) -> str:
     if wanted:
         raise ValueError(f"no heading named {wanted!r}")
     return text
+
+
+def select_sections(olds: List[str], new: str, wanted: Optional[str] = None) -> Tuple[List[str], str]:
+    """``select_section`` for several versions of one document, never section against whole.
+
+    When only some versions have the heading, all are compared whole, unless the heading was
+    asked for by name: then a version without it counts as empty.
+    """
+    old_parts = [find_section(t, wanted) for t in olds]
+    new_part = find_section(new, wanted)
+    parts = old_parts + [new_part]
+    if wanted:
+        if all(p is None for p in parts):
+            raise ValueError(f"no heading named {wanted!r}")
+        return [p or "" for p in old_parts], new_part or ""
+    if any(p is None for p in parts):
+        return list(olds), new
+    return [p or "" for p in old_parts], new_part or ""

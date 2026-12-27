@@ -3,7 +3,7 @@
 Three ways to get the old and new criteria, tried in this order:
 
 1. ``old`` and ``new`` inputs: two files.
-2. An ``issues: edited`` event: the issue body before and after the edit.
+2. An ``issues: edited`` event: the issue body now, against every earlier version of it.
 3. ``ac-files``: files tracked in git, compared with the pull request base.
 
 Inputs arrive as AC_* environment variables (set in action.yml).
@@ -13,18 +13,28 @@ from __future__ import annotations
 import json
 import os
 import sys
-from typing import List, Optional, Tuple
+from typing import List, Optional, Sequence, Tuple
 
-from .analyze import CONFIDENCE, Result, analyze
+from .analyze import CONFIDENCE, Result, analyze_history
 from .cli import InputError, _read, git_show
-from .github import GitHubError, find_section, select_section, upsert_comment
-from .report import render_markdown
+from .github import GitHubError, earlier_texts, find_section, issue_revisions, select_sections, upsert_comment
+from .report import fit, render_markdown
+
+COMMENT_LIMIT = 65_000  # GitHub rejects comments over 65,536 characters
+SUMMARY_LIMIT = 300_000  # and job summaries over 1 MiB (characters can take several bytes)
 
 Source = Tuple[str, str, str]  # (label, old text, new text)
 
 
 def _input(name: str, default: str = "") -> str:
     return os.environ.get("AC_" + name.upper().replace("-", "_"), default).strip()
+
+
+def _choice(name: str, default: str, allowed: Sequence[str]) -> str:
+    value = _input(name).lower() or default
+    if value not in allowed:
+        raise InputError(f"input `{name}` must be one of {', '.join(allowed)}, not {value!r}")
+    return value
 
 
 def _event() -> dict:
@@ -63,6 +73,23 @@ def collect_sources(event: dict, event_name: str) -> Tuple[List[Source], str]:
     return [(f, git_show(base, f), _read(f) if os.path.exists(f) else "") for f in files], "git"
 
 
+def _issue_history(number: int, before: str, after: str) -> List[str]:
+    """Earlier bodies of the issue, newest first, starting with the one before this edit."""
+    olds = [before]
+    if os.environ.get("GITHUB_REPOSITORY"):
+        owner, repo = os.environ["GITHUB_REPOSITORY"].split("/", 1)
+        try:
+            olds += [t for t in earlier_texts(issue_revisions(owner, repo, number), after) if t != before]
+        except GitHubError as exc:
+            print(f"::warning::ac-drift could not read the edit history of #{number}, "
+                  f"comparing with the previous version only: {exc}")
+    return olds
+
+
+def _distinct(texts: Sequence[str]) -> List[str]:
+    return list(dict.fromkeys(texts))
+
+
 def _append(var: str, text: str) -> None:
     path = os.environ.get(var)
     if path:
@@ -79,18 +106,25 @@ def main() -> int:
 
     event = _event()
     try:
+        min_conf = _choice("min-confidence", "medium", ("low", "medium", "high"))
+        fail_on = _choice("fail-on", "never", ("never", "low", "medium", "high"))
+        require = _choice("require-section", "auto", ("auto", "true", "false"))
+        comment = _choice("comment", "auto", ("auto", "true", "false"))
         sources, mode = collect_sources(event, os.environ.get("GITHUB_EVENT_NAME", ""))
     except InputError as exc:
         print(f"::error::ac-drift: {exc}")
         return 2
     section = _input("section") or None
-    min_conf = _input("min-confidence", "medium") or "medium"
-
-    require = _input("require-section", "auto").lower()
+    if fail_on != "never" and CONFIDENCE[fail_on] < CONFIDENCE[min_conf]:
+        min_conf = fail_on  # do not fail on something the report hides
     needs_section = require == "true" or (require == "auto" and mode == "issue")
 
     results: List[Tuple[str, Result]] = []
     for label, old, new in sources:
+        if mode == "issue":
+            olds = _issue_history(event["issue"]["number"], old, new)
+        else:
+            olds = [old]
         if needs_section:
             old_part, new_part = find_section(old, section), find_section(new, section)
             if old_part is None and new_part is None:
@@ -99,13 +133,18 @@ def main() -> int:
                 continue
             # A section that was just added (or removed) compares against nothing.
             old, new = old_part or "", new_part or ""
+            olds = [old] + [p for p in (find_section(t, section) for t in olds[1:]) if p is not None]
         else:
             try:
-                old, new = select_section(old, section), select_section(new, section)
+                olds, new = select_sections(olds, new, section)
             except ValueError as exc:
                 print(f"::error::ac-drift: {label}: {exc}")
                 return 2
-        res = analyze(old, new, _input("repo", ".") or ".", min_confidence=min_conf)
+        if mode == "issue" and olds[0].strip() == new.strip():
+            print(f"ac-drift: the criteria in {label} did not change in this edit")
+            continue
+        olds = _distinct(olds)
+        res = analyze_history(olds, new, _input("repo", ".") or ".", min_confidence=min_conf)
         results.append((label, res))
 
     changed = [(label, res) for label, res in results if res.changes]
@@ -116,7 +155,7 @@ def main() -> int:
     if not changed:
         report = "## ac-drift\n\nNo acceptance criteria changed.\n"
     print(report)
-    _append("GITHUB_STEP_SUMMARY", report + "\n")
+    _append("GITHUB_STEP_SUMMARY", fit(report, SUMMARY_LIMIT) + "\n")
 
     findings = [f for _, res in results for f in res.findings()]
     counts = {level: sum(1 for f in findings if f.confidence == level) for level in ("high", "medium", "low")}
@@ -124,7 +163,6 @@ def main() -> int:
     _append("GITHUB_OUTPUT", "".join(f"{k}={v}\n" for k, v in
                                      {"findings": len(findings), **counts, "untested": untested}.items()))
 
-    comment = _input("comment", "auto").lower()
     wants_comment = comment == "true" or (comment == "auto" and mode == "issue")
     number = _thread_number(event)
     if wants_comment and changed and number and os.environ.get("GITHUB_REPOSITORY"):
@@ -132,12 +170,18 @@ def main() -> int:
         intro = ("The acceptance criteria changed. These tests may still check the old version.\n\n"
                  if findings else "The acceptance criteria changed. No test seems to check the old version.\n\n")
         try:
-            what = upsert_comment(owner, repo, number, intro + report)
+            what = upsert_comment(owner, repo, number, fit(intro + report, COMMENT_LIMIT))
             print(f"ac-drift: {what} comment on #{number}")
         except GitHubError as exc:
             print(f"::warning::ac-drift could not comment on #{number}: {exc}")
+    elif comment == "true" and mode != "issue" and number and os.environ.get("GITHUB_REPOSITORY"):
+        # The pull request no longer changes the criteria: do not leave an old report standing.
+        owner, repo = os.environ["GITHUB_REPOSITORY"].split("/", 1)
+        try:
+            upsert_comment(owner, repo, number, report, create=False)
+        except GitHubError as exc:
+            print(f"::warning::ac-drift could not update its comment on #{number}: {exc}")
 
-    fail_on = _input("fail-on", "never") or "never"
     if fail_on != "never" and any(CONFIDENCE[f.confidence] >= CONFIDENCE[fail_on] for f in findings):
         return 1
     return 0
