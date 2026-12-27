@@ -22,6 +22,9 @@ jobs:
       - name: Demo
         run: python -m ac_drift examples/shipping/ac/v1.md examples/shipping/ac/v2.md --repo examples/shipping
 
+      - name: Benchmark
+        run: python benchmark/run.py
+
   action:
     runs-on: ubuntu-latest
     steps:

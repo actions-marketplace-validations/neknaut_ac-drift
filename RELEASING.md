@@ -15,7 +15,7 @@ The `release` workflow then:
 - checks that the tag matches `__version__` and runs the tests,
 - builds the wheel and source archive,
 - creates the GitHub release with the changelog section as notes and the files attached,
-- moves the major tag (`v0`) so `uses: neknaut/ac-drift@v0` picks up the release,
+- moves the major tag (`v0`), unless a newer version exists, so `uses: neknaut/ac-drift@v0` picks up the release,
 - publishes to PyPI, once that is set up (below).
 
 ## One-time setup

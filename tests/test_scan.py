@@ -1,6 +1,6 @@
 import unittest
 
-from ac_drift.scan import is_test_file, units_for_file
+from ac_drift.scan import ASSERT_RE, is_test_file, units_for_file
 from ac_drift.text import Lexicon
 
 LEX = Lexicon()
@@ -68,3 +68,42 @@ class UnitTests(unittest.TestCase):
     def test_module_level_lines(self):
         src = "THRESHOLD = 500_000\n\ndef test_a():\n    assert fee(THRESHOLD) == 0\n"
         self.assertEqual(spans("test_m.py", src), [("test_a", 3, 4), ("(module level)", 1, 1)])
+
+    def names(self, path, src):
+        return [u for u in spans(path, src) if u[0] != "(module level)"]
+
+    def test_annotation_on_the_same_line(self):
+        kt = ("class T {\n  @Test fun one() {\n    a()\n  }\n  @Test\n  fun two() = assertEquals(0, b())\n"
+              "  fun helper() {\n    x()\n  }\n}\n")
+        self.assertEqual(self.names("T.kt", kt), [("one", 2, 4), ("two", 5, 6)])
+        cs = "class T {\n  [Fact] public void A() => Assert.Equal(0,\n    Fee(1));\n}\n"
+        self.assertEqual(self.names("FeeTests.cs", cs), [("A", 2, 3)])
+        rs = "#[test] fn one() {\n  let x: &'static str = \"}\";\n}\n#[test]\nfn two<'a>(x: &'a str) {\n  y('{');\n}\n"
+        self.assertEqual(self.names("a_test.rs", rs), [("one", 1, 3), ("two", 4, 7)])
+
+    def test_call_style_tests(self):
+        dart = ("void main() {\n  test('free', () {\n    expect(a, 0);\n  });\n"
+                "  testWidgets(\n    'paid',\n    (t) async {\n      b();\n    },\n  );\n}\n")
+        self.assertEqual(self.names("fee_test.dart", dart), [("free", 2, 4), ("paid", 5, 10)])
+        scala = "class F {\n  test(\"free\") {\n    a()\n  }\n  \"A cart\" should \"ship free\" in {\n    b()\n  }\n}\n"
+        self.assertEqual(self.names("FeeSpec.scala", scala), [("free", 2, 4), ("A cart ship free", 5, 7)])
+        php = "<?php\nit('is free', function () {\n  expect(1)->toBe(0);\n});\n/** @test */\nfunction paid() {\n  b();\n}\n"
+        self.assertEqual(self.names("FeeTest.php", php), [("is free", 2, 4), ("paid", 5, 8)])
+        kotest = "class K : StringSpec({\n  \"ships free\" {\n    a()\n  }\n})\n"
+        self.assertEqual(self.names("K.kt", kotest), [("ships free", 2, 4)])
+
+    def test_js_layouts(self):
+        src = ("test.describe('g', () => {\n  test.beforeEach(() => { x() });\n"
+               "  it(\n    'free',\n    () => {\n      e(`a\n }) ${b}`);\n    },\n  );\n"
+               "  test.each([\n    ['a', 1],\n  ])('row %s', (a) => {\n    q();\n  });\n"
+               "  /* it('old', () => {}) */\n});\n")
+        self.assertEqual(self.names("a.test.ts", src), [("free", 3, 9), ("row %s", 10, 14)])
+
+    def test_python_multiline_strings_and_comments(self):
+        src = 'def test_sql():\n    q = """\nselect 1\n"""\n# note\n    assert run(q)\n\n# trailing\nX = 1\n'
+        self.assertEqual(self.names("test_q.py", src), [("test_sql", 1, 6)])
+
+    def test_checkout_and_require_are_not_assertions(self):
+        for line, want in (("  checkout(cart)", False), ("const x = require('x')", False),
+                           ("  check(x)", True), ("  require.Equal(t, 1, x)", True), ("  requireThat(x)", True)):
+            self.assertEqual(bool(ASSERT_RE.search(line)), want, line)

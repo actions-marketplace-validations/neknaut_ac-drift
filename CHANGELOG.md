@@ -23,8 +23,14 @@ All notable changes are listed here. The format follows
   ("at least 18" → "over 18") or, as a low-confidence hint, a new condition. The JSON has
   them as `meaning`.
 
+- A labelled benchmark (`python benchmark/run.py`) that CI runs on every change.
+
 ### Fixed
 
+- Tests are split correctly when the annotation is on the same line (`@Test fun x()`), in
+  Dart, ScalaTest, Pest and Kotest call style, in Playwright `test.describe` blocks, with the
+  title on its own line, and around multi-line strings and comments.
+- `checkout(...)` and JavaScript `require(...)` no longer count as assertions.
 - "✅ Acceptance Criteria", "3. Acceptance criteria", "User acceptance criteria",
   "Acceptance criteria:" and HTML headings are recognised; "Acceptance testing notes" is not.
 - A version with the criteria heading is no longer compared with the whole text of one without.

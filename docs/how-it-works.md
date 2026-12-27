@@ -38,8 +38,9 @@ Test files are found by name (`test_*.py`, `*_test.go`, `*.test.ts`, `*Test.java
 `--include` and `--exclude` override this.
 
 Each file is split into individual tests: Python `def test_*` (with decorators such as
-`@pytest.mark.parametrize`), JavaScript `it`/`test`, Go `func Test*`, methods annotated
-with `@Test`, `[Fact]`, `#[test]` and similar, RSpec `it … do`, and Gherkin scenarios.
+`@pytest.mark.parametrize`), JavaScript, Dart, Pest, ScalaTest and Kotest `it`/`test` calls,
+Go `func Test*`, methods annotated with `@Test`, `[Fact]`, `#[test]` and similar, RSpec
+`it … do`, and Gherkin scenarios.
 Lines outside any test form one extra unit, "(module level)", for shared constants and
 fixtures.
 
@@ -93,3 +94,12 @@ listed as *untested*: the behaviour changed, and nothing checks the new version 
 
 The [Claude Code skill](../skills/ac-drift/SKILL.md) covers these by having an agent read
 each flagged test and search for the rest.
+
+## Measuring it
+
+`python benchmark/run.py` runs ac-drift on small labelled cases in
+[`benchmark/cases.py`](../benchmark/cases.py) and lists every wrong report and every miss. At
+the default confidence it finds 19 of 22 stale tests with 1 wrong report over 23 cases. We
+wrote these cases ourselves, partly from bugs we fixed, so read the numbers as a regression
+check and not as the accuracy to expect on your code. New cases, above all ones that fail, are
+welcome.
