@@ -15,7 +15,8 @@ class TestFileDetection(unittest.TestCase):
         for path in ["test_x.py", "x_test.go", "a/b.test.ts", "c.spec.js", "ShippingTest.java",
                      "tests/helpers.py", "spec/x_spec.rb", "features/ship.feature"]:
             self.assertTrue(is_test_file(path), path)
-        for path in ["shipping.py", "src/app.ts", "README.md", "tests/data.json"]:
+        self.assertTrue(is_test_file("src/CheckoutIT.java"))
+        for path in ["shipping.py", "src/app.ts", "README.md", "tests/data.json", "src/AUDIT.java", "BENEFIT.py"]:
             self.assertFalse(is_test_file(path), path)
 
 

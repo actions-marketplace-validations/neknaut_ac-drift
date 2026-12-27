@@ -75,4 +75,6 @@ runs:
         AC_MIN_CONFIDENCE: ${{ inputs.min-confidence }}
         AC_FAIL_ON: ${{ inputs.fail-on }}
         AC_COMMENT: ${{ inputs.comment }}
-      run: python3 -m ac_drift.action
+      run: |
+        if command -v python3 >/dev/null 2>&1; then py=python3; else py=python; fi
+        "$py" -m ac_drift.action

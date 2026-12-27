@@ -41,6 +41,22 @@ jobs:
           echo "findings=$FINDINGS high=$HIGH untested=$UNTESTED"
           test "$FINDINGS" = 4 && test "$HIGH" = 2 && test "$UNTESTED" = 3
 
+  action-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: drift
+        uses: ./
+        with:
+          old: examples/shipping/ac/v1.md
+          new: examples/shipping/ac/v2.md
+          repo: examples/shipping
+      - name: Check the action's outputs
+        shell: bash
+        env:
+          FINDINGS: ${{ steps.drift.outputs.findings }}
+        run: test "$FINDINGS" = 4
+
   demo:
     runs-on: ubuntu-latest
     steps:
