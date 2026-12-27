@@ -20,7 +20,9 @@ CODE_EXTS = {
     ".php": "brace", ".swift": "brace", ".rs": "brace", ".scala": "brace", ".dart": "brace",
 }
 TEST_DIRS = {"test", "tests", "__tests__", "spec", "specs", "testing", "e2e"}
-_TEST_STEM = re.compile(r"^test_.*|.*_test|.*\.(?:test|spec)|.*(?:Test|Tests|Spec|_spec|IT)$")
+# "IT" is the Maven/Gradle suffix for integration tests (CheckoutIT); it must follow a
+# lower-case letter or digit so names like AUDIT or BENEFIT do not count.
+_TEST_STEM = re.compile(r"^test_.*|.*_test|.*\.(?:test|spec)|.*(?:Test|Tests|Spec|_spec)$|.*[a-z0-9]IT$")
 MAX_BYTES = 2_000_000
 
 ASSERT_RE = re.compile(

@@ -6,6 +6,13 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Files such as `AUDIT.java` or `BENEFIT.py` were taken for integration tests because
+  of the `IT` suffix rule.
+- The Action falls back to `python` where `python3` is missing (Windows runners).
+- Packaging uses an SPDX license string; setuptools no longer warns.
+
 ### Changed
 
 - CI, release workflow and Action examples use actions/checkout@v7, setup-python@v7,
