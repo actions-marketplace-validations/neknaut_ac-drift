@@ -47,6 +47,12 @@ jobs:
       - name: Move the major tag for Action users (uses neknaut/ac-drift@v0)
         run: |
           major="${GITHUB_REF_NAME%%.*}"
+          git fetch -q --tags origin
+          newest=$(git tag -l "$major.*" --sort=-v:refname | head -n 1)
+          if [ "$newest" != "$GITHUB_REF_NAME" ]; then
+            echo "$newest is newer, leaving $major alone"
+            exit 0
+          fi
           git tag -f "$major"
           git push -f origin "refs/tags/$major"
 

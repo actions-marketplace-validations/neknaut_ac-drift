@@ -1,0 +1,283 @@
+"""Labelled examples: an edit to the criteria, a test file, and which of its tests are now stale.
+
+The cases are small and written by hand. They catch regressions and show what kind of
+change is found or missed; they do not predict accuracy on your repository. Tests that
+are not listed in ``stale`` must not be reported. Do not drop a case because it fails.
+"""
+from typing import Dict, List, NamedTuple
+
+
+class Case(NamedTuple):
+    name: str
+    old: str
+    new: str
+    files: Dict[str, str]
+    stale: List[str]
+
+
+CASES = [
+    Case("threshold with a boundary test",
+         "- AC1: Orders from 500,000đ get free shipping.", "- AC1: Orders from 300,000đ get free shipping.",
+         {"tests/test_shipping.py": """
+def test_free_shipping_at_threshold():
+    assert shipping_fee(order(500_000)) == 0
+
+def test_fee_just_below_free_shipping():
+    assert shipping_fee(order(499_999)) == 30_000
+
+def test_refund_large_order():
+    assert refund(order(750_000)) == 750_000
+"""}, ["test_free_shipping_at_threshold", "test_fee_just_below_free_shipping"]),
+    Case("only one of two tests was updated",
+         "- Orders from 500,000đ get free shipping.", "- Orders from 300,000đ get free shipping.",
+         {"tests/test_shipping.py": """
+def test_free_shipping_api():
+    assert api.order(total=300_000).shipping == 0
+
+def test_free_shipping_banner():
+    assert banner() == 'Free shipping for orders from 500k'
+"""}, ["test_free_shipping_banner"]),
+    Case("percentage as a fraction",
+         "- VIP members get a 30% discount.", "- VIP members get a 25% discount.",
+         {"discount.test.ts": """
+describe('discount', () => {
+  it('gives VIP members a discount', () => {
+    expect(discountRate(vip)).toBe(0.3);
+  });
+  it('gives guests nothing', () => {
+    expect(discountRate(guest)).toBe(0);
+  });
+  it('limits retries', () => {
+    expect(retryLimit()).toBe(30);
+  });
+});
+"""}, ["gives VIP members a discount"]),
+    Case("minutes in the criteria, seconds in the code",
+         "- The session expires after 30 minutes of inactivity.", "- The session expires after 1 hour of inactivity.",
+         {"session_test.go": """
+func TestSessionExpires(t *testing.T) {
+	if got := SessionTTL(); got != 1800 {
+		t.Errorf("got %d", got)
+	}
+}
+
+func TestSessionID(t *testing.T) {
+	if len(NewSession().ID) != 32 {
+		t.Fatal("bad id")
+	}
+}
+"""}, ["TestSessionExpires"]),
+    Case("unit changed, number kept",
+         "- The login code expires after 5 minutes.", "- The login code expires after 5 hours.",
+         {"LoginCodeTest.java": """
+class LoginCodeTest {
+  @Test
+  void loginCodeExpires() {
+    assertEquals(300, loginCode.expiresInSeconds());
+  }
+
+  @Test
+  void loginCodeHasDigits() {
+    assertEquals(6, loginCode.value().length());
+  }
+}
+"""}, ["loginCodeExpires"]),
+    Case("same duration in another unit is no change",
+         "- The session expires after 60 minutes.", "- The session expires after 1 hour.",
+         {"test_session.py": """
+def test_session_expires():
+    assert session_ttl() == 3600
+"""}, []),
+    Case("permission reversed",
+         "- Guests can checkout.", "- Guests cannot checkout.",
+         {"checkout_spec.rb": """
+describe Checkout do
+  it 'lets a guest checkout' do
+    expect(checkout(guest)).to be_ok
+  end
+
+  it 'charges the card' do
+    expect(charge(card)).to eq(:paid)
+  end
+end
+"""}, ["lets a guest checkout"]),
+    Case("inclusive limit became exclusive",
+         "- Customers aged at least 18 can register.", "- Customers aged over 18 can register.",
+         {"test_register.py": """
+def test_customer_can_register_at_18():
+    assert can_register(customer(age=18))
+
+def test_customer_can_register_twice():
+    assert register(customer(age=40), times=2).status == 409
+"""}, ["test_customer_can_register_at_18"]),
+    Case("limit moved by one, tests already updated",
+         "- Passwords need at least 10 characters.", "- Passwords need at least 11 characters.",
+         {"password.test.js": """
+test('accepts passwords with 11 characters', () => {
+  expect(valid('a'.repeat(11))).toBe(true);
+});
+test('rejects shorter passwords', () => {
+  expect(valid('a'.repeat(10))).toBe(false);
+});
+"""}, []),
+    Case("coupon renamed",
+         '- The coupon "FREESHIP" waives the fee.', '- The coupon "SHIPFREE" waives the fee.',
+         {"CouponTests.cs": """
+public class CouponTests {
+  [Fact]
+  public void CouponWaivesFee() {
+    Assert.Equal(0, Fee(coupon: "FREESHIP"));
+  }
+  [Fact]
+  public void UnknownCouponIsRejected() {
+    Assert.Throws<CouponError>(() => Fee(coupon: "NOPE"));
+  }
+}
+"""}, ["CouponWaivesFee"]),
+    Case("error message changed only in case",
+         '- A wrong password shows "Invalid Password".', '- A wrong password shows "Invalid password".',
+         {"login.spec.ts": """
+test.describe('login', () => {
+  test('wrong password', async ({ page }) => {
+    await expect(page.getByText('Invalid Password')).toBeVisible();
+  });
+  test('wrong password on mobile', async ({ page }) => {
+    await expect(page.getByText('Invalid password')).toBeVisible();
+  });
+});
+"""}, ["wrong password"]),
+    Case("short status inside another word",
+         '- A paid order has the status "OK".', '- A paid order has the status "PAID".',
+         {"test_order.py": """
+def test_paid_order_status():
+    assert pay(order()).status == 'OK'
+
+def test_order_has_token():
+    assert 'token' in pay(order()).payload
+"""}, ["test_paid_order_status"]),
+    Case("minimum and maximum swapped places",
+         "- Upload between 10 and 50 photos per album.", "- Upload between 50 and 10 photos per album.",
+         {"album_test.dart": """
+void main() {
+  test('album photo limits', () {
+    expect(albumPhotoLimits(), [10, 50]);
+  });
+  test('album title', () {
+    expect(album().title, 'Untitled');
+  });
+}
+"""}, ["album photo limits"]),
+    Case("criterion inserted, the rest renumbered",
+         "- AC1: Orders from 500,000đ get free shipping.\n- AC2: Refunds are possible within 14 days.",
+         "- AC1: Guests must confirm their email.\n- AC2: Orders from 500,000đ get free shipping.\n"
+         "- AC3: Refunds are possible within 14 days.",
+         {"test_shop.py": """
+def test_free_shipping_order():
+    assert shipping_fee(order(500_000)) == 0
+
+def test_refund_within_14_days():
+    assert refund(order(age_days=14)).ok
+"""}, []),
+    Case("rule in a table",
+         "| Order total | Shipping fee |\n|---|---|\n| below 500,000 | 30,000 |\n\n- Refunds take 3 days.",
+         "| Order total | Shipping fee |\n|---|---|\n| below 500,000 | 25,000 |\n\n- Refunds take 3 days.",
+         {"FeeTest.php": """<?php
+it('charges a shipping fee', function () {
+  expect(shippingFee(100000))->toBe(30000);
+});
+it('formats an order number', function () {
+  expect(orderNumber(7))->toBe('ORD-0007');
+});
+"""}, ["charges a shipping fee"]),
+    Case("criterion removed",
+         "- The code \"WELCOME10\" gives new customers 10% off.\n- Orders can be cancelled.",
+         "- Orders can be cancelled.",
+         {"FeeSpec.scala": """
+class CouponSpec extends AnyFunSuite {
+  test("welcome code for new customers") {
+    assert(discount("WELCOME10", newCustomer) == 0.1)
+  }
+  test("orders can be cancelled") {
+    assert(cancel(order).isCancelled)
+  }
+}
+"""}, ["welcome code for new customers"]),
+    Case("Vietnamese criteria, English tests",
+         "- AC1: Đơn hàng từ 500.000đ được miễn phí vận chuyển.\n- AC2: Khách được thanh toán không cần tài khoản.",
+         "- AC1: Đơn hàng từ 300.000đ được miễn phí vận chuyển.\n- AC2: Khách phải có tài khoản để thanh toán.",
+         {"ShippingTest.kt": """
+class ShippingTest {
+  @Test fun `order ships free`() {
+    assertEquals(0, shippingFee(order(500_000)))
+  }
+  @Test
+  fun `guest checkout without account`() {
+    assertTrue(checkout(guest).ok)
+  }
+  @Test
+  fun `search finds products`() {
+    assertEquals(3, search("shoe").size)
+  }
+}
+"""}, ["order ships free", "guest checkout without account"]),
+    Case("Gherkin feature file",
+         "- A basket over 40 dollars ships free.", "- A basket over 60 dollars ships free.",
+         {"features/basket.feature": """Feature: basket
+
+  Scenario: basket ships free
+    Given a basket of 41 dollars
+    Then shipping is free
+
+  Scenario: empty basket
+    Given an empty basket
+    Then checkout is disabled
+"""}, ["basket ships free"]),
+    Case("matching numbers in unrelated tests",
+         "- Search results show 20 products per page.", "- Search results show 50 products per page.",
+         {"tests/test_misc.py": """
+def test_clock():
+    assert parse_clock('20:20') == (20, 20)
+
+def test_retry_backoff():
+    assert backoff(attempt=5) == 20
+
+def test_search_results_page_size():
+    assert len(search('shoe').products) == 20
+"""}, ["test_search_results_page_size"]),
+    Case("several values in one table-driven test",
+         "- Shipping costs 30,000đ, or 50,000đ for bulky items.", "- Shipping costs 30,000đ, or 70,000đ for bulky items.",
+         {"test_fees.py": """
+import pytest
+
+@pytest.mark.parametrize('kind,fee', [
+    ('normal', 30_000),
+    ('bulky', 50_000),
+])
+def test_shipping_cost(kind, fee):
+    assert shipping_cost(item(kind)) == fee
+
+def test_shipping_address_is_required():
+    assert ship(address=None).error == 'address'
+"""}, ["test_shipping_cost"]),
+    # Known to be hard for text matching.
+    Case("hard: value computed from a constant",
+         "- Orders from 500,000đ get free shipping.", "- Orders from 300,000đ get free shipping.",
+         {"tests/test_shipping.py": """
+FREE_FROM = 500_000
+
+def test_free_shipping_limit():
+    assert shipping_fee(order(FREE_FROM)) == 0
+"""}, ["test_free_shipping_limit"]),
+    Case("hard: other words than the criteria",
+         "- Guests can check out.", "- Only members can check out.",
+         {"test_flow.py": """
+def test_anonymous_purchase():
+    assert buy(user=None).status == 200
+"""}, ["test_anonymous_purchase"]),
+    Case("hard: a condition was added",
+         "- Members get free returns.", "- Members get free returns on their first order.",
+         {"test_returns.py": """
+def test_members_get_free_returns():
+    assert return_fee(member, order_number=5) == 0
+"""}, ["test_members_get_free_returns"]),
+]

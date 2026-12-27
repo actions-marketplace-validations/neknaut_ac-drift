@@ -8,7 +8,8 @@ every behaviour backed by a test.
 1. **A missed or wrong finding.** If ac-drift flagged a test that has nothing to do with
    the change, or missed one that was stale, open a
    [missed or wrong finding](https://github.com/neknaut/ac-drift/issues/new?template=finding.yml)
-   issue with the old criterion, the new one and the test. These cases become regression tests.
+   issue with the old criterion, the new one and the test. These cases go into
+   `benchmark/cases.py`.
 2. **A test layout it splits badly.** A framework or style where one finding covers
    several tests, or the whole file.
 3. **Glossary entries for your language.** Words in acceptance criteria mapped to the
@@ -28,6 +29,8 @@ Python 3.10 or newer. Nothing to install.
 
 - Add a test that fails before your change. Scenario tests in `tests/test_analyze.py`
   build a small repository in a temporary folder; copy one of those.
+- Run `python benchmark/run.py`. If the list of mistakes changes, update `KNOWN` in
+  `tests/test_benchmark.py` and say why in the pull request.
 - Keep findings explainable: every point a test gets should show up as a hit in the report.
 - If you change the report format, regenerate the demo with `python docs/make_demo.py`.
   CI checks that `docs/demo.svg` is current.
@@ -44,6 +47,7 @@ Python 3.10 or newer. Nothing to install.
 | `ac_drift/report.py` | text, Markdown and JSON output |
 | `ac_drift/github.py` | GitHub issues, edit history and comments |
 | `ac_drift/action.py` | the GitHub Action entry point |
+| `benchmark/` | labelled cases and the script that measures them |
 
 ## Pull requests
 

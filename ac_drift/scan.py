@@ -26,8 +26,9 @@ _TEST_STEM = re.compile(r"^test_.*|.*_test|.*\.(?:test|spec)|.*(?:Test|Tests|Spe
 MAX_BYTES = 2_000_000
 
 ASSERT_RE = re.compile(
-    r"\b(?:assert\w*|expect\w*|should\w*|must\w*|verify\w*|require\w*|check\w*|"
-    r"to(?:Be|Equal|Have|Match|Throw|Contain)\w*|(?:Assert|Expect|Verify|Should|Check)\w*|"
+    r"\b(?:assert\w*|expect\w*|should\w*|must\w*|verify\w*|require(?:[A-Z]\w*|(?=\.))|"
+    r"[cC]heck(?!out|box|ed\b|ing\b|sum|point)\w*|"
+    r"to(?:Be|Equal|Have|Match|Throw|Contain)\w*|(?:Assert|Expect|Verify|Should)\w*|"
     r"Equal\w*|Errorf|Fatalf|is_expected|eq)\b|===?|!==?"
 )
 _FEATURE_STRONG = re.compile(r"^\s*(?:Then|And|But)\b|^\s*\|")
@@ -92,6 +93,68 @@ def iter_test_files(root: str, include: Sequence[str] = (), exclude: Sequence[st
 Span = Tuple[str, int, int, int]
 
 
+def _mask(lines: List[str], ext: str) -> Tuple[List[str], Set[int]]:
+    """Blank out strings and comments so that only code structure is left.
+
+    Returns the masked lines (same length as the originals) and the indexes of lines that
+    start inside a multi-line string or comment.
+    """
+    hash_comment = ext in (".py", ".rb")
+    slash_comment = not hash_comment
+    triples = {".py": ('"""', "'''"), ".dart": ('"""', "'''")}.get(
+        ext, ('"""',) if ext in (".kt", ".kts", ".java", ".scala", ".swift", ".cs") else ())
+    backtick = ext in (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".go")
+    out: List[str] = []
+    inside: Set[int] = set()
+    closing = ""  # what ends the multi-line string or comment we are in
+    for no, line in enumerate(lines):
+        if closing:
+            inside.add(no)
+        buf = []
+        i = 0
+        while i < len(line):
+            if closing:
+                if line[i] == "\\" and closing != "*/":
+                    buf.append("  "[:len(line) - i])
+                    i += 2
+                    continue
+                if line.startswith(closing, i):
+                    buf.append(" " * len(closing))
+                    i += len(closing)
+                    closing = ""
+                    continue
+                buf.append(" ")
+                i += 1
+                continue
+            ch = line[i]
+            triple = next((t for t in triples if line.startswith(t, i)), "")
+            if triple:
+                closing = triple
+            elif ch == "`" and backtick:
+                closing = "`"
+            elif slash_comment and line.startswith("/*", i):
+                closing = "*/"
+            if closing:
+                size = 2 if closing == "*/" else len(closing)
+                buf.append(" " * size)
+                i += size
+                continue
+            if (hash_comment and ch == "#") or (slash_comment and line.startswith("//", i)):
+                buf.append(" " * (len(line) - i))
+                break
+            if ch in "\"'":
+                m = CODE_STR_RE.match(line, i)
+                # In Rust 'a is a lifetime; only 'x' and '\\n' are literals.
+                if m and not (ext == ".rs" and ch == "'" and len(m.group(0)) > 3 and "\\" not in m.group(0)):
+                    buf.append('"' + " " * (len(m.group(0)) - 2) + '"')
+                    i = m.end()
+                    continue
+            buf.append(ch)
+            i += 1
+        out.append("".join(buf))
+    return out, inside
+
+
 def _indent(line: str) -> int:
     expanded = line.expandtabs(4)
     return len(expanded) - len(expanded.lstrip())
@@ -102,7 +165,8 @@ _PY_DEF = re.compile(r"^(\s*)(?:async\s+)?def\s+(test\w*)\s*\(")
 
 def _py_units(lines: List[str]) -> List[Span]:
     spans: List[Span] = []
-    for i, line in enumerate(lines):
+    code, inside = _mask(lines, ".py")
+    for i, line in enumerate(code):
         m = _PY_DEF.match(line)
         if not m:
             continue
@@ -121,88 +185,126 @@ def _py_units(lines: List[str]) -> List[Span]:
             j -= 1
         # skip a multi-line signature
         k = i
-        depth = lines[i].count("(") - lines[i].count(")")
+        depth = code[i].count("(") - code[i].count(")")
         while depth > 0 and k + 1 < len(lines):
             k += 1
-            depth += lines[k].count("(") - lines[k].count(")")
+            depth += code[k].count("(") - code[k].count(")")
         end = k
         k += 1
         while k < len(lines):
-            s = lines[k]
-            if s.strip() and _indent(s) <= ind:
+            # Text inside a multi-line string and comments may sit at any indentation.
+            if code[k].strip() and k not in inside and _indent(code[k]) <= ind:
                 break
-            if s.strip():
-                end = k
+            if code[k].strip() or k in inside or _indent(lines[k]) > ind:
+                end = k if lines[k].strip() else end
             k += 1
         spans.append((m.group(2), start, i, end))
     return spans
 
 
-_JS_START = re.compile(r"^\s*(?:Deno\.)?(?:it|test|specify|scenario)(?:\.\w+)*\s*(?:\(|`)")
+# Calls that contain a test, by language family. test.describe() and test.beforeEach() do not.
+_JS_START = re.compile(
+    r"^\s*(?:Deno\.)?(?:it|test|specify|scenario|fit|xit)"
+    r"(?!(?:\.\w+)*\.(?:describe|before\w*|after\w*|step|use|extend|configure|info|slow|setTimeout)\b)"
+    r"(?:\.\w+)*\s*(?:\(|`|<)"
+)
+_CALL_START = re.compile(r"^\s*(?:it|test|testWidgets|specify|scenario|should|blocTest(?:<[^>]*>)?)\s*\(\s*(?:[\"']|$)")
+_CALL_EXTS = {".dart", ".php", ".scala", ".kt", ".kts"}
+_SCALA_SPEC = re.compile(r"\bin\s*\{")  # "A cart" should "ship free" in {
+_KOTEST_STRING = re.compile(r'^\s*"\s*"\s*(?:\.config\s*\(.*\)\s*)?\{')  # "ships free" { (after masking)
 _ANNOT = re.compile(
     r"^\s*(?:@(?:Test|ParameterizedTest|RepeatedTest|TestFactory|TestTemplate|Property)\b"
-    r"|\[(?:Fact|Theory|Test|TestMethod|TestCase|DataTestMethod)\b|#\[(?:\w+::)*test\b)"
+    r"|\[(?:Fact|Theory|Test|TestMethod|TestCase|DataTestMethod)\b|#\[(?:\w+::)*[tT]est\b"
+    r"|(?:/\*)?\*+\s*@test\b)"
 )
 _METHOD = re.compile(r"\b(?:fun|void|func|fn|function|Task)\s+(?:\([^)]*\)\s*)?(`[^`]+`|\w+)\s*[(<]")
+_NAME_ARG = re.compile(r"\(\s*(" + CODE_STR_RE.pattern + ")")
+_EACH_NAME = re.compile(r"[)`]\s*\(\s*(" + CODE_STR_RE.pattern + ")")
 
 
-def _first_string(line: str) -> Optional[str]:
-    m = CODE_STR_RE.search(line)
-    return m.group(0)[1:-1] if m else None
+def _call_name(lines: List[str], start: int, end: int) -> Optional[str]:
+    """The title of it('title', ...), also when it is on its own line or after .each(table)."""
+    text = "\n".join(lines[start:end + 1])
+    m = (_EACH_NAME.search(text) if ".each" in lines[start] else None) or _NAME_ARG.search(text)
+    return m.group(1)[1:-1] if m else None
 
 
-def _brace_end(lines: List[str], i: int, js: bool) -> int:
-    braces = parens = 0
-    opened = saw_paren = False
-    limit = min(len(lines), i + 800)
+def _block_end(code: List[str], i: int, method: bool) -> int:
+    """Last line of the call or method that starts on line ``i`` of the masked code."""
+    depth = 0
+    opened = expression = False
+    limit = min(len(code), i + 800)
     for j in range(i, limit):
-        s = CODE_STR_RE.sub('""', lines[j]).split("//", 1)[0]
-        for ch in s:
-            if ch == "{":
-                braces += 1
+        line = code[j]
+        for pos, ch in enumerate(line):
+            if ch in "({[":
+                depth += 1
                 opened = True
-            elif ch == "}":
-                braces -= 1
-                if opened and braces <= 0:
+            elif ch in ")}]":
+                depth -= 1
+                if depth <= 0 and opened:
+                    if method and ch == "}":
+                        return j
+                    # test.each(table)('name', ...) and test("name") { ... } go on.
+                    if not method and not line[pos + 1:].lstrip().startswith(("(", "{", "`")):
+                        return j
+            elif method and depth == 0 and opened:
+                if ch == "=":
+                    expression = True  # fun x() = ..., void X() => ...
+                elif ch == ";":
                     return j
-            elif ch == "(":
-                parens += 1
-                saw_paren = True
-            elif ch == ")":
-                parens -= 1
-        if js and not opened and saw_paren and parens <= 0:
+        if expression and depth <= 0 and not line.rstrip().endswith(("=", "=>")):
             return j
     return limit - 1 if opened else i
 
 
-def _brace_units(lines: List[str], js: bool) -> List[Span]:
-    starts: List[Tuple[str, int, int]] = []
+def _brace_units(lines: List[str], ext: str) -> List[Span]:
+    js = CODE_EXTS.get(ext) == "js"
+    code, inside = _mask(lines, ext)
+    starts: List[Tuple[str, int, int, bool]] = []  # name ("" for calls), first line, body line, is a method
     pending: Optional[int] = None
-    for i, line in enumerate(lines):
-        if _ANNOT.match(line):
+
+    def begin(name: str, i: int, method: bool) -> None:
+        nonlocal pending
+        starts.append((name, pending if pending is not None else i, i, method))
+        pending = None
+
+    for i, line in enumerate(code):
+        if _ANNOT.match(lines[i]) and (code[i].strip() or "@test" in lines[i]):
             if pending is None:
                 pending = i
+            m = _METHOD.search(line)
+            if m:  # @Test fun name() {
+                begin(m.group(1).strip("`"), i, True)
             continue
-        if js and _JS_START.match(line):
-            name = _first_string(line) or line.strip().split("(")[0]
-            starts.append((name, pending if pending is not None else i, i))
-            pending = None
+        if i in inside and not line.strip():
+            continue
+        if (js and _JS_START.match(line)) or (ext in _CALL_EXTS and _CALL_START.match(line)):
+            begin("", i, False)
+            continue
+        if ext == ".scala" and '"' in line and _SCALA_SPEC.search(line):
+            begin(" ".join(m.group(0)[1:-1] for m in CODE_STR_RE.finditer(lines[i])), i, False)
+            continue
+        if ext in (".kt", ".kts") and _KOTEST_STRING.match(line):
+            begin(CODE_STR_RE.search(lines[i]).group(0)[1:-1], i, False)  # type: ignore[union-attr]
             continue
         m = _METHOD.search(line)
         if m:
             name = m.group(1).strip("`")
             if pending is not None or name.lower().startswith("test"):
-                starts.append((name, pending if pending is not None else i, i))
+                begin(name, i, True)
             pending = None
             continue
         if pending is not None and i - pending > 20:
             pending = None
     spans: List[Span] = []
     last_end = -1
-    for name, start, body in starts:
+    for name, start, body, method in starts:
         if start <= last_end:
             continue  # nested inside the previous test
-        end = _brace_end(lines, body, js)
+        end = _block_end(code, body, method)
+        if not method and not name:
+            name = _call_name(lines, body, end) or lines[body].strip().split("(")[0]
         spans.append((name, start, body, end))
         last_end = end
     return spans
@@ -283,7 +385,8 @@ def _unit(path: str, name: str, idxs: List[int], body: int, lines: List[str], la
 
 
 def units_for_file(path: str, text: str, lex: Lexicon) -> List[Unit]:
-    lang = CODE_EXTS.get(os.path.splitext(path)[1], "brace")
+    ext = os.path.splitext(path)[1]
+    lang = CODE_EXTS.get(ext, "brace")
     lines = text.splitlines()
     if not lines:
         return []
@@ -294,7 +397,7 @@ def units_for_file(path: str, text: str, lex: Lexicon) -> List[Unit]:
     elif lang == "feature":
         spans = _feature_units(lines)
     else:
-        spans = _brace_units(lines, js=lang == "js")
+        spans = _brace_units(lines, ext)
 
     units: List[Unit] = []
     covered: Set[int] = set()

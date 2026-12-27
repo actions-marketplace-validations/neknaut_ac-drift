@@ -286,8 +286,10 @@ class _Scorer:
         meaning = 0
         if literal == 0 and (words == 0 or len(ctx) < 2):
             # Nothing old left to look for; fall back to tests that are clearly about this rule.
+            # When a comparison changed, the number itself is the evidence, so there is no fallback.
             named = len(ch.context & unit.name_tokens)
-            if not (ch.meaning and named >= 2 and 2 * len(ctx) >= len(ch.context)):
+            about_it = named >= 3 or (named == 2 and 2 * len(ctx) >= len(ch.context))
+            if not (ch.meaning and about_it) or ch.kept_numbers:
                 return None
             meaning = W_MEANING
             self.cap = HIGH - 1 if ch.meaning != "condition" else MEDIUM - 1
