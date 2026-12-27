@@ -17,7 +17,7 @@ from typing import List, Optional, Tuple
 
 from .analyze import CONFIDENCE, Result, analyze
 from .cli import InputError, _read, git_show
-from .github import GitHubError, select_section, upsert_comment
+from .github import GitHubError, find_section, select_section, upsert_comment
 from .report import render_markdown
 
 Source = Tuple[str, str, str]  # (label, old text, new text)
@@ -86,10 +86,26 @@ def main() -> int:
     section = _input("section") or None
     min_conf = _input("min-confidence", "medium") or "medium"
 
+    require = _input("require-section", "auto").lower()
+    needs_section = require == "true" or (require == "auto" and mode == "issue")
+
     results: List[Tuple[str, Result]] = []
     for label, old, new in sources:
-        res = analyze(select_section(old, section), select_section(new, section), _input("repo", ".") or ".",
-                      min_confidence=min_conf)
+        if needs_section:
+            old_part, new_part = find_section(old, section), find_section(new, section)
+            if old_part is None and new_part is None:
+                # Most issues are not stories; editing a bug report must not trigger a comment.
+                print(f"ac-drift: {label} has no {section or 'Acceptance criteria'} section, skipped")
+                continue
+            # A section that was just added (or removed) compares against nothing.
+            old, new = old_part or "", new_part or ""
+        else:
+            try:
+                old, new = select_section(old, section), select_section(new, section)
+            except ValueError as exc:
+                print(f"::error::ac-drift: {label}: {exc}")
+                return 2
+        res = analyze(old, new, _input("repo", ".") or ".", min_confidence=min_conf)
         results.append((label, res))
 
     changed = [(label, res) for label, res in results if res.changes]

@@ -6,17 +6,21 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- On issue edits the Action now needs an "Acceptance criteria" section (or the heading set
+  in `section`) and skips issues without one, so editing ordinary bug reports no longer
+  produces comments. A section added or removed in an edit compares against nothing.
+  New input `require-section` (`auto`, `true`, `false`).
+- CI, release workflow and Action examples use actions/checkout@v7, setup-python@v7,
+  upload-artifact@v7 and download-artifact@v8 (Node 24). Dependabot keeps them current.
+
 ### Fixed
 
 - Files such as `AUDIT.java` or `BENEFIT.py` were taken for integration tests because
   of the `IT` suffix rule.
 - The Action falls back to `python` where `python3` is missing (Windows runners).
 - Packaging uses an SPDX license string; setuptools no longer warns.
-
-### Changed
-
-- CI, release workflow and Action examples use actions/checkout@v7, setup-python@v7,
-  upload-artifact@v7 and download-artifact@v8 (Node 24). Dependabot keeps them current.
 
 ## [0.2.0] - 2026-12-27
 

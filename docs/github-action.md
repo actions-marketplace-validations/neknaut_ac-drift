@@ -25,6 +25,10 @@ Only the "Acceptance criteria" section is compared (see `section`). If it change
 action posts one comment on the issue listing the tests that may now be wrong, and updates
 that same comment on later edits. Title edits and edits outside the section do nothing.
 
+Issues without that section (bug reports, questions) are skipped, so the workflow is safe to
+install on a busy repository. If the section is added or removed in an edit, the missing
+side counts as empty. Set `require-section: false` to compare whole issue bodies instead.
+
 The tests are read from the checked-out default branch.
 
 ## When criteria files change in a pull request
@@ -53,6 +57,7 @@ jobs:
 | `base` | PR base, then `HEAD~1` | git ref with the old version of `ac-files` |
 | `old`, `new` | | two files to compare, instead of `ac-files` |
 | `section` | auto | heading to read; auto uses an "Acceptance criteria" heading when present |
+| `require-section` | `auto` | skip documents without that heading: `true`, `false`, or `auto` (required for issue edits only) |
 | `repo` | `.` | folder to scan for tests |
 | `min-confidence` | `medium` | hide weaker findings |
 | `fail-on` | `never` | fail the step at this confidence or above |

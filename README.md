@@ -144,7 +144,8 @@ because a session timeout changed from 30 to 15 minutes.
 
 Most teams keep acceptance criteria in issues, not in the repo. With this workflow, editing
 an issue's "Acceptance criteria" section gets a comment listing the tests that may now be
-wrong. Edits elsewhere in the issue are ignored, and the comment is updated, not repeated.
+wrong. Edits elsewhere in the issue, and issues without that section, are ignored, and the
+comment is updated, not repeated.
 
 ```yaml
 # .github/workflows/ac-drift.yml

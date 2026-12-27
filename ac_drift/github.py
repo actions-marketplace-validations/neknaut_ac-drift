@@ -167,8 +167,8 @@ _AC_TITLES = ("acceptance criteria", "acceptance criterion", "acceptance", "tieu
               "dieu kien chap nhan", "definition of done", "ac")
 
 
-def select_section(text: str, wanted: Optional[str] = None) -> str:
-    """The acceptance-criteria part of an issue or story, or the whole text if there is none.
+def find_section(text: str, wanted: Optional[str] = None) -> Optional[str]:
+    """The text under the acceptance-criteria heading, or None if there is no such heading.
 
     ``wanted`` picks a heading by name; without it, the first heading that looks like
     "Acceptance criteria" (in English or Vietnamese) is used.
@@ -191,6 +191,17 @@ def select_section(text: str, wanted: Optional[str] = None) -> str:
             start, level = i + 1, this_level
     if start is not None:
         return "\n".join(lines[start:])
+    return None
+
+
+def select_section(text: str, wanted: Optional[str] = None) -> str:
+    """The acceptance-criteria part of a document, or all of it when there is no such heading.
+
+    A heading asked for by name must exist.
+    """
+    found = find_section(text, wanted)
+    if found is not None:
+        return found
     if wanted:
         raise ValueError(f"no heading named {wanted!r}")
     return text
