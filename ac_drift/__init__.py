@@ -1,6 +1,6 @@
 """ac-drift: find tests that still assert acceptance criteria that have changed."""
 
-__version__ = "0.2.1"
+__version__ = "0.2.2"
 
 from .analyze import Result, analyze  # noqa: E402
 

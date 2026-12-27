@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-27
+
 ### Changed
 
 - The Action is named "Acceptance Criteria Drift" so it can be listed on the GitHub
@@ -71,7 +73,8 @@ All notable changes are listed here. The format follows
 - CLI with git mode (`--ac`, `--base`), text, Markdown and JSON output, and `--fail-on` for CI.
 - GitHub Action, Claude Code skill and plugin manifest.
 
-[Unreleased]: https://github.com/neknaut/ac-drift/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/neknaut/ac-drift/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/neknaut/ac-drift/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/neknaut/ac-drift/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/neknaut/ac-drift/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/neknaut/ac-drift/releases/tag/v0.1.0
