@@ -13,19 +13,23 @@ Each of these becomes one criterion:
 AC3: The coupon "FREESHIP" waives the fee.          a line starting with an ID
 ## AC4 Refunds within 7 days                        a heading with an ID
 Scenario: free shipping over the threshold          a Gherkin scenario, with its steps
+| from 500,000 | free |                             a table row, read with its column titles
+### Free shipping over 500,000                      a heading that contains a number
 ```
 
 Nested bullets, Gherkin steps, `Examples:` tables and wrapped lines are folded into the
-criterion above them. If a document has none of these shapes, every non-empty line is a
-criterion.
+criterion above them. Any other paragraph is a criterion too, except a line that ends with a
+colon and only introduces a list. If a document is nothing but plain lines, every line is one.
+HTML comments, such as the hints in issue templates, are ignored.
 
 Recognised ID prefixes: `AC`, `SC`, `REQ`, `R`, `US`, `TC`, followed by a number
 (`AC1`, `AC-2`, `REQ 3.1`, `[AC4]`, `**AC5:**`).
 
 ## Use IDs
 
-With IDs, the old and new versions of a criterion are paired by ID, however much the
-wording changes. Without IDs they are paired by similar wording, and a full rewrite shows
+With IDs, the old and new versions of a criterion are paired by ID, even when the wording
+changes a lot. If you insert a criterion and the later ones are renumbered, they are still
+recognised by their text. Without IDs they are paired by similar wording, and a full rewrite shows
 up as one criterion removed and another added. Both are reported, but the pairing gives a
 cleaner diff and a suggested replacement value.
 

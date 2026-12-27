@@ -29,6 +29,37 @@ class ParseTests(unittest.TestCase):
         plain = parse_criteria("Orders ship free\nGuests can pay\n")
         self.assertEqual([c.text for c in plain], ["Orders ship free", "Guests can pay"])
 
+    def texts(self, doc):
+        return [(c.id, c.text) for c in parse_criteria(doc)]
+
+    def test_paragraphs_next_to_bullets(self):
+        self.assertEqual(
+            self.texts("Story title\n===\n\nOrders ship free\nfrom 500,000.\n\nMore rules:\n- Refund in 7 days\n\n---\n"),
+            [(None, "Orders ship free from 500,000."), (None, "Refund in 7 days")])
+
+    def test_tables(self):
+        self.assertEqual(
+            self.texts("| Order total | Fee |\n|---|:-:|\n| from 500,000 | 0 |\n| below | 30,000 |\n\n- Refund\n"),
+            [(None, "Order total from 500,000; Fee 0"), (None, "Order total below; Fee 30,000"), (None, "Refund")])
+        self.assertEqual(self.texts("ID | Rule\n---|---\nAC1 | Free from 5\n"), [("AC1", "Rule Free from 5")])
+        self.assertEqual(self.texts("| # | Rule |\n|---|---|\n| 1 | Free |\n"), [(None, "Rule Free")])
+
+    def test_text_indented_under_a_bullet_belongs_to_it(self):
+        self.assertEqual(self.texts("- AC1: Free shipping\n\n  from 500,000.\n- Other"),
+                         [("AC1", "Free shipping from 500,000."), (None, "Other")])
+
+    def test_hidden_comments_are_ignored(self):
+        crits = parse_criteria("<!-- write\nyour criteria -->\n- Free\n")
+        self.assertEqual([(c.text, c.line) for c in crits], [("Free", 3)])
+
+    def test_heading_that_states_a_rule(self):
+        self.assertEqual(self.texts("## 3. Acceptance criteria\n### Free shipping over 500,000\n- Guests pay"),
+                         [(None, "Free shipping over 500,000"), (None, "Guests pay")])
+
+    def test_prose_that_looks_like_an_id(self):
+        self.assertEqual(self.texts("- US 100 dollar orders ship free\n- REQ 3.1 Works\n- US 7: Pays"),
+                         [(None, "US 100 dollar orders ship free"), ("REQ 3.1", "Works"), ("US 7", "Pays")])
+
 
 class PairTests(unittest.TestCase):
     def test_pairs_by_id_text_and_similarity(self):
@@ -40,3 +71,30 @@ class PairTests(unittest.TestCase):
         self.assertIn(("Orders from 500k ship free", "Orders from 300k ship free"), pairs)
         self.assertIn(("Gone entirely", None), pairs)
         self.assertIn((None, "Brand new rule"), pairs)
+
+    def pairs(self, old, new):
+        return [(o.id if o else None, n.id if n else None)
+                for o, n in pair_criteria(parse_criteria(old), parse_criteria(new))]
+
+    def test_renumbered_criteria(self):
+        old = "- AC1: Order shipping is free from 500,000.\n- AC2: Refund within 7 days."
+        self.assertEqual(
+            self.pairs(old, "- AC1: Guest must verify email.\n- AC2: Order shipping is free from 500,000.\n"
+                            "- AC3: Refund within 7 days."),
+            [("AC1", "AC2"), ("AC2", "AC3"), (None, "AC1")])
+        self.assertEqual(  # renumbered and edited at once
+            self.pairs(old, "- AC1: Guest must verify email.\n- AC2: Order shipping is free from 300,000.\n"
+                            "- AC3: Refund within 7 days.")[0], ("AC1", "AC2"))
+
+    def test_id_wins_over_a_similar_sibling(self):
+        self.assertEqual(self.pairs("- AC1: Name has at most 10 letters\n- AC2: Code has at most 20 letters",
+                                    "- AC1: Name has at most 15 letters\n- AC2: Name has at most 10 digits"),
+                         [("AC1", "AC1"), ("AC2", "AC2")])
+
+    def test_dotted_ids_are_not_flattened(self):
+        self.assertEqual(self.pairs("- AC1.1: alpha", "- AC11: alphabet soup is served hot"),
+                         [("AC1.1", None), (None, "AC11")])
+
+
+if __name__ == "__main__":
+    unittest.main()

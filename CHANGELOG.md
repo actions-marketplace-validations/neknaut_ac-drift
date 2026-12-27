@@ -22,6 +22,13 @@ All notable changes are listed here. The format follows
 - A version with the criteria heading is no longer compared with the whole text of one without.
 - Reports longer than GitHub's comment limit are shortened instead of rejected.
 - @mentions and HTML in criteria are neutralised in Markdown reports.
+- Paragraphs, table rows and headings with numbers are read as criteria even when the
+  document also has bullets. Before, they were skipped and changes to them went unnoticed.
+- Inserting a criterion and renumbering the rest no longer reports them all as changed.
+- "US 100 customers" is not read as an ID, and `AC1.1` is not the same ID as `AC11`.
+- HTML comments in issue templates are ignored.
+- UTF-16 files, as written by `>` in Windows PowerShell 5.1, can be read; other encodings give
+  an error message instead of a traceback.
 - Only comments by a bot or by people of the repository are updated, not any comment holding
   the ac-drift marker.
 - A pull request comment is refreshed when the criteria change is reverted.
