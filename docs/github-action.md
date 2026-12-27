@@ -16,7 +16,7 @@ jobs:
   ac-drift:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: neknaut/ac-drift@v0
 ```
 
@@ -35,7 +35,7 @@ jobs:
   ac-drift:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0   # the old version comes from the PR base
       - uses: neknaut/ac-drift@v0

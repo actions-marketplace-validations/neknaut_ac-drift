@@ -6,6 +6,11 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- CI, release workflow and Action examples use actions/checkout@v7, setup-python@v7,
+  upload-artifact@v7 and download-artifact@v8 (Node 24). Dependabot keeps them current.
+
 ## [0.2.0] - 2026-12-27
 
 ### Added
