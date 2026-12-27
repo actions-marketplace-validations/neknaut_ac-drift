@@ -26,6 +26,10 @@ inputs:
     description: Only read the part under this heading. Default is an "Acceptance criteria" heading when there is one.
     required: false
     default: ""
+  require-section:
+    description: Skip documents without the criteria section (true, false, auto). Auto requires it for issue edits, so editing an ordinary issue does nothing.
+    required: false
+    default: "auto"
   repo:
     description: Folder to scan for tests.
     required: false
@@ -71,6 +75,7 @@ runs:
         AC_OLD: ${{ inputs.old }}
         AC_NEW: ${{ inputs.new }}
         AC_SECTION: ${{ inputs.section }}
+        AC_REQUIRE_SECTION: ${{ inputs.require-section }}
         AC_REPO: ${{ inputs.repo }}
         AC_MIN_CONFIDENCE: ${{ inputs.min-confidence }}
         AC_FAIL_ON: ${{ inputs.fail-on }}

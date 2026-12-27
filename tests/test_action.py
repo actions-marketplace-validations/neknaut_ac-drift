@@ -75,9 +75,33 @@ class ActionTests(unittest.TestCase):
             self.run_action(event, "issues")
         post.assert_not_called()
 
-    def test_comment_failure_is_a_warning(self):
+    def test_issue_without_criteria_section_is_skipped(self):
+        event = {"action": "edited", "changes": {"body": {"from": "Crash when total is 500000"}},
+                 "issue": {"number": 3, "body": "Crash when total is 300000"}}
+        with mock.patch.object(action, "upsert_comment") as post:
+            code, out = self.run_action(event, "issues")
+        self.assertEqual((code, out["findings"]), (0, "0"))
+        post.assert_not_called()
+
+    def test_whole_body_when_section_not_required(self):
         event = {"action": "edited", "changes": {"body": {"from": read("v1.md")}},
-                 "issue": {"number": 7, "body": read("v2.md")}}
+                 "issue": {"number": 3, "body": read("v2.md")}}
+        with mock.patch.object(action, "upsert_comment") as post:
+            _, out = self.run_action(event, "issues", require_section="false")
+        self.assertEqual(out["high"], "2")
+        post.assert_called_once()
+
+    def test_section_added_in_this_edit(self):
+        crit = "## Acceptance criteria\n- Orders from 500,000đ get free shipping.\n"
+        event = {"action": "edited", "changes": {"body": {"from": "Draft, numbers 500000 tbd"}},
+                 "issue": {"number": 3, "body": "Draft\n\n" + crit}}
+        with mock.patch.object(action, "upsert_comment"):
+            _, out = self.run_action(event, "issues")
+        self.assertEqual(out["findings"], "0")  # everything is new: nothing can be stale
+
+    def test_comment_failure_is_a_warning(self):
+        event = {"action": "edited", "changes": {"body": {"from": "## Acceptance criteria\n" + read("v1.md")}},
+                 "issue": {"number": 7, "body": "## Acceptance criteria\n" + read("v2.md")}}
         with mock.patch.object(action, "upsert_comment", side_effect=action.GitHubError("403")):
             code, _ = self.run_action(event, "issues")
         self.assertEqual(code, 0)

@@ -2,7 +2,7 @@ import unittest
 from unittest import mock
 
 from ac_drift import github
-from ac_drift.github import issue_revisions, parse_issue_ref, pick_old, select_section, upsert_comment
+from ac_drift.github import find_section, issue_revisions, parse_issue_ref, pick_old, select_section, upsert_comment
 
 
 class RefTests(unittest.TestCase):
@@ -82,6 +82,10 @@ class SectionTests(unittest.TestCase):
     def test_vietnamese_and_bold_headings(self):
         self.assertIn("AC1", select_section("**Tiêu chí chấp nhận**\n- AC1: x\n\n**Ghi chú**\n- y\n"))
         self.assertNotIn("- y", select_section("**Tiêu chí chấp nhận**\n- AC1: x\n\n**Ghi chú**\n- y\n"))
+
+    def test_find_section_reports_absence(self):
+        self.assertIsNone(find_section("- just bullets"))
+        self.assertIsNotNone(find_section(self.ISSUE))
 
     def test_named_section_and_fallback(self):
         self.assertIn("Refunds", select_section(self.ISSUE, "Out of scope"))
