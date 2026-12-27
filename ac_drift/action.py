@@ -16,7 +16,7 @@ import sys
 from typing import List, Optional, Tuple
 
 from .analyze import CONFIDENCE, Result, analyze
-from .cli import _read, git_show
+from .cli import InputError, _read, git_show
 from .github import GitHubError, select_section, upsert_comment
 from .report import render_markdown
 
@@ -78,7 +78,11 @@ def main() -> int:
             pass
 
     event = _event()
-    sources, mode = collect_sources(event, os.environ.get("GITHUB_EVENT_NAME", ""))
+    try:
+        sources, mode = collect_sources(event, os.environ.get("GITHUB_EVENT_NAME", ""))
+    except InputError as exc:
+        print(f"::error::ac-drift: {exc}")
+        return 2
     section = _input("section") or None
     min_conf = _input("min-confidence", "medium") or "medium"
 

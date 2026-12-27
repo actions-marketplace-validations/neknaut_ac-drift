@@ -14,13 +14,25 @@ from .github import GitHubError, issue_revisions, parse_issue_ref, pick_old, sel
 from .report import render_json, render_markdown, render_text
 
 
+class InputError(Exception):
+    """Bad input: reported in one line, exit code 2."""
+
+
 def _read(path: str) -> str:
-    with open(path, encoding="utf-8-sig") as fh:
-        return fh.read()
+    try:
+        with open(path, encoding="utf-8-sig") as fh:
+            return fh.read()
+    except OSError as exc:
+        raise InputError(f"cannot read {path}: {exc.strerror or exc}") from None
 
 
 def _git(args: List[str], cwd: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", *args], cwd=cwd, capture_output=True)
+    if not os.path.isdir(cwd):
+        raise InputError(f"no such folder: {cwd}")
+    try:
+        return subprocess.run(["git", *args], cwd=cwd, capture_output=True)
+    except OSError as exc:
+        raise InputError(f"cannot run git: {exc.strerror or exc}") from None
 
 
 def git_show(ref: str, path: str) -> str:
@@ -31,14 +43,14 @@ def git_show(ref: str, path: str) -> str:
     # symlinks and Windows short names (RUNNER~1) make path arithmetic unreliable.
     prefix = _git(["rev-parse", "--show-prefix"], folder)
     if prefix.returncode != 0:
-        raise SystemExit(f"ac-drift: {path} is not inside a git repository")
+        raise InputError(f"{path} is not inside a git repository")
     rel = prefix.stdout.decode().strip() + os.path.basename(abspath)
     shown = _git(["show", f"{ref}:{rel}"], folder)
     if shown.returncode != 0:
         err = shown.stderr.decode(errors="replace").strip()
         if "does not exist" in err or "exists on disk, but not in" in err:
             return ""
-        raise SystemExit(f"ac-drift: git show {ref}:{rel} failed: {err}")
+        raise InputError(f"git show {ref}:{rel} failed: {err}")
     return shown.stdout.decode("utf-8-sig", errors="replace")
 
 
@@ -89,6 +101,29 @@ def main(argv: Optional[List[str]] = None) -> int:
     sources = sum(bool(x) for x in (args.ac, args.issue, args.old or args.new))
     if sources > 1:
         parser.error("use only one of: OLD NEW, --ac FILE, --issue REF")
+    try:
+        old_text, new_text = _load(parser, args)
+    except InputError as exc:
+        parser.exit(2, f"ac-drift: {exc}\n")
+
+    try:
+        old_text = select_section(old_text, args.section)
+        new_text = select_section(new_text, args.section)
+    except ValueError as exc:
+        parser.exit(2, f"ac-drift: {exc}\n")
+
+    glossary = None
+    if args.glossary:
+        try:
+            glossary = json.loads(_read(args.glossary))
+        except (InputError, ValueError) as exc:
+            parser.exit(2, f"ac-drift: --glossary: {exc}\n")
+        if not isinstance(glossary, dict):
+            parser.error("--glossary must be a JSON object")
+    return _run(parser, args, old_text, new_text, glossary)
+
+
+def _load(parser: argparse.ArgumentParser, args: argparse.Namespace):
     if args.issue:
         try:
             owner, repo, number = parse_issue_ref(args.issue)
@@ -103,20 +138,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         old_text, new_text = _read(args.old), _read(args.new)
     else:
         parser.error("give OLD and NEW files, --ac FILE or --issue REF")
+    return old_text, new_text
 
-    try:
-        old_text = select_section(old_text, args.section)
-        new_text = select_section(new_text, args.section)
-    except ValueError as exc:
-        parser.exit(2, f"ac-drift: {exc}\n")
 
-    glossary = None
-    if args.glossary:
-        with open(args.glossary, encoding="utf-8-sig") as fh:
-            glossary = json.load(fh)
-        if not isinstance(glossary, dict):
-            parser.error("--glossary must be a JSON object")
-
+def _run(parser: argparse.ArgumentParser, args: argparse.Namespace, old_text: str, new_text: str,
+         glossary: Optional[dict]) -> int:
     if not os.path.exists(args.repo):
         parser.error(f"--repo {args.repo} does not exist")
 
