@@ -6,6 +6,11 @@
 still assert the old behaviour, with the line, the evidence and the value it should become.
 No tags, no traceability matrix, no setup: give it the old AC, the new AC and your repo.
 
+<p align="center"><img src="docs/demo.svg" alt="ac-drift comparing two versions of a user story and flagging the tests that still assert the old one" width="820"></p>
+
+<details>
+<summary>The same output as text</summary>
+
 ```console
 $ ac-drift ac/v1.md ac/v2.md --repo .
 ac-drift: 3 changed, 1 added · 4 tests to review (2 high, 2 medium) · scanned 1 file, 5 tests
@@ -43,6 +48,8 @@ AC5  added
   diff: +3
   untested: 3 (no test uses this yet)
 ```
+
+</details>
 
 All five tests in that example pass. That is the problem: when the code and the tests were
 both written against the old criterion, nothing turns red. You can run it yourself from
@@ -208,6 +215,7 @@ Or copy [`skills/ac-drift`](skills/ac-drift) into `.claude/skills/`.
 ```bash
 python -m unittest discover -s tests -t .
 python -m ac_drift examples/shipping/ac/v1.md examples/shipping/ac/v2.md --repo examples/shipping
+python docs/make_demo.py   # regenerate docs/demo.svg after changing the report
 ```
 
 Issues and pull requests are welcome, especially test-framework layouts it splits badly and
