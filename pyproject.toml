@@ -8,7 +8,7 @@ dynamic = ["version"]
 description = "Find tests that still assert acceptance criteria that have changed."
 readme = "README.md"
 license = { text = "MIT" }
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 keywords = ["acceptance-criteria", "testing", "requirements", "agile", "test-maintenance", "ci"]
 classifiers = [
     "Development Status :: 3 - Alpha",

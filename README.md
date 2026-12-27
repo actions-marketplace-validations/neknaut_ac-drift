@@ -50,7 +50,7 @@ both written against the old criterion, nothing turns red. You can run it yourse
 
 ## Install
 
-Python 3.9+, no dependencies.
+Python 3.10+, no dependencies.
 
 ```bash
 pipx install git+https://github.com/neknaut/ac-drift

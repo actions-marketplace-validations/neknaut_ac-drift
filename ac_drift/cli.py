@@ -26,12 +26,13 @@ def git_show(ref: str, path: str) -> str:
     """File contents at ``ref``; empty if the file did not exist there yet."""
     abspath = os.path.abspath(path)
     folder = os.path.dirname(abspath)
-    top = _git(["rev-parse", "--show-toplevel"], folder)
-    if top.returncode != 0:
+    # Ask git where the folder sits in the repo instead of comparing paths ourselves:
+    # symlinks and Windows short names (RUNNER~1) make path arithmetic unreliable.
+    prefix = _git(["rev-parse", "--show-prefix"], folder)
+    if prefix.returncode != 0:
         raise SystemExit(f"ac-drift: {path} is not inside a git repository")
-    root = top.stdout.decode().strip()
-    rel = os.path.relpath(abspath, root).replace(os.sep, "/")
-    shown = _git(["show", f"{ref}:{rel}"], root)
+    rel = prefix.stdout.decode().strip() + os.path.basename(abspath)
+    shown = _git(["show", f"{ref}:{rel}"], folder)
     if shown.returncode != 0:
         err = shown.stderr.decode(errors="replace").strip()
         if "does not exist" in err or "exists on disk, but not in" in err:
