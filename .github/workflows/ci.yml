@@ -40,3 +40,15 @@ jobs:
         run: |
           echo "findings=$FINDINGS high=$HIGH untested=$UNTESTED"
           test "$FINDINGS" = 4 && test "$HIGH" = 2 && test "$UNTESTED" = 3
+
+  demo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: docs/demo.svg matches the current output
+        run: |
+          python docs/make_demo.py
+          git diff --exit-code docs/demo.svg || (echo "::error::run python docs/make_demo.py and commit docs/demo.svg" && exit 1)
