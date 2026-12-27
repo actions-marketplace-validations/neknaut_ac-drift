@@ -17,7 +17,8 @@ For every changed or removed criterion it records what disappeared:
 - **numbers**: values in the old text that are not in the new one, with the forms code
   may use (`30%` → `30`, `0.3`; `30 minutes` → `30`, `1800`, `1800000`; `500k` → `500000`);
 - **strings**: quoted text that is gone;
-- **words**: keywords that are gone from the whole new document (a word that moved to
+- **words**: keywords (synonyms such as guest/anonymous/visitor or checkout/purchase count as
+  one word) that are gone from the whole new document (a word that moved to
   another criterion is not "removed").
 
 Times are compared as times: "60 minutes" → "1 hour" is no change, "30 minutes" → "30 seconds"
@@ -49,6 +50,12 @@ and numbers written inside strings (`'Free shipping over 500k'`). A line is *str
 it is an assertion (`assert`, `expect`, `toBe`, `assertEquals`, `t.Errorf` …) or test data
 (decorators, annotations, Gherkin `Then` steps and tables).
 
+Constants are followed: if a test uses `FREE_FROM` and the file says `FREE_FROM = 500_000`
+(also as a class field, `self.x` in a setup method, RSpec `let`, or a table of test data), the
+value counts at the line that uses it. Upper-case constants are also followed into another test
+file, such as `tests/constants.py`, when the test file imports them. Constants imported from
+product code are not: they change together with the code.
+
 ## 3. Scoring
 
 | Evidence | Points |
@@ -67,7 +74,9 @@ it is an assertion (`assert`, `expect`, `toBe`, `assertEquals`, `t.Errorf` …) 
 Values under 10, values that still appear elsewhere in the new criteria, and values in a test
 that already contains the replacement count half; the last kind is never **high**. After a
 changed comparison, the unchanged number counts 2 on a strong line and 1 elsewhere, at most
-**medium**. A new condition alone is at most **low**.
+**medium**. After a new condition, a test is **medium** when its
+name covers at least three quarters of the old rule's words and it does not mention the
+condition yet; otherwise it is at most **low**.
 Literal evidence is capped at 8. A test with only word evidence needs at least two shared
 words to be considered at all.
 
@@ -88,8 +97,7 @@ listed as *untested*: the behaviour changed, and nothing checks the new version 
 
 ## What it cannot see
 
-- Values that come from a constant (`THRESHOLD - 1`). If the constant is in a test file, its own
-  line is reported, usually as **low**.
+- Values returned by functions, fixtures or factories.
 - Expectations in snapshot files, fixtures in other formats, or mocks built elsewhere.
 - A rewrite that shares no numbers, strings or distinctive words with the tests.
 
@@ -100,7 +108,7 @@ each flagged test and search for the rest.
 
 `python benchmark/run.py` runs ac-drift on small labelled cases in
 [`benchmark/cases.py`](../benchmark/cases.py) and lists every wrong report and every miss. At
-the default confidence it finds 19 of 22 stale tests with 1 wrong report over 23 cases. We
-wrote these cases ourselves, partly from bugs we fixed, so read the numbers as a regression
+the default confidence it finds 28 of 28 stale tests with 1 wrong report over 32 cases. We
+wrote these cases ourselves, many of them from bugs and gaps we then fixed, so read the numbers as a regression
 check and not as the accuracy to expect on your code. New cases, above all ones that fail, are
 welcome.

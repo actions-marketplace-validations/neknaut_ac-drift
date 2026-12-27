@@ -113,3 +113,10 @@ class LexiconTests(unittest.TestCase):
     def test_custom_glossary(self):
         kw = Lexicon({"hội viên": "member"}).keywords("Hội viên vàng")
         self.assertIn("member", kw)
+
+    def test_synonyms_count_as_one_concept(self):
+        lex = Lexicon()
+        self.assertEqual(lex.keywords("Anonymous visitors can check out"), {"guest", "checkout"})
+        self.assertEqual(lex.keywords("test_guestCheckOut"), {"guest", "checkout"})
+        self.assertEqual(lex.keywords("signed-in, log_in, logging in"), {"login"})
+        self.assertEqual(lex.keywords("sign up, sign out"), {"register", "logout"})

@@ -6,6 +6,18 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Constants are followed from a test to their value, in the same file or in a test helper it
+  imports. The report points at the test that uses the constant.
+- Built-in English synonyms, such as guest/anonymous/visitor, checkout/purchase,
+  sign in/log in and cart/basket.
+
+### Changed
+
+- A condition added to a rule is now a medium finding for tests whose name states nearly the
+  whole old rule and that do not mention the condition. Purely polished sentences are ignored.
+
 ### Fixed
 
 - Earlier edits of an issue are listed only when a test still checks the old version. Before,

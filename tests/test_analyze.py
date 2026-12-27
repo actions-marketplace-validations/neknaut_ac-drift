@@ -146,11 +146,16 @@ class ChangeKindTests(unittest.TestCase):
         self.assertEqual(one_test("test_minimum_customer_age", "assert allowed(customer(age=18))",
                                   "- Customer age is at least 18.", "- Customer age is over 18."), [("medium", None)])
 
-    def test_added_condition_is_a_low_hint(self):
+    def test_added_condition(self):
         old, new = "- Order shipping is free.", "- Order shipping is free for VIP members."
-        body = "assert order_shipping() == 0"
-        self.assertEqual(one_test("test_order_shipping", body, old, new), [])
-        self.assertEqual(one_test("test_order_shipping", body, old, new, min_confidence="low"), [("low", None)])
+        check = "assert order_shipping() == 0"
+        self.assertEqual(one_test("test_free_order_shipping", check, old, new), [("medium", None)])
+        for name, body in (("test_order_shipping", check),  # the name covers only part of the rule
+                           ("test_free_order_shipping", "assert order_shipping(vip_member) == 0")):
+            self.assertEqual(one_test(name, body, old, new), [])
+            self.assertEqual(one_test(name, body, old, new, min_confidence="low"), [("low", None)])
+        polished = "- Order shipping is always free."
+        self.assertEqual(one_test("test_free_order_shipping", check, old, polished, min_confidence="low"), [])
 
     def test_swapped_values(self):
         self.assertEqual([c for c, _ in one_test("test_password_length", "assert password_length_limits() == (10, 30)",
@@ -179,3 +184,40 @@ class ChangeKindTests(unittest.TestCase):
     def test_new_text_that_contains_the_old_one(self):
         self.assertEqual(one_test("test_login_error", "assert login_error() == 'Wrong password, try again'",
                                   '- Login error is "Wrong password".', '- Login error is "Wrong password, try again".'), [])
+
+
+class ConstantTests(unittest.TestCase):
+    OLD, NEW = "- Orders from 500,000 ship free.", "- Orders from 300,000 ship free."
+
+    def hits(self, files):
+        res = run_on(files, self.OLD, self.NEW, min_confidence="low")
+        return [(f.path, f.test, h.line, h.code, h.suggest) for f in res.findings() for h in f.hits if h.suggest]
+
+    def test_reported_at_the_test_and_only_there(self):
+        src = "LIMIT = 500_000\n\ndef test_order_ships_free():\n    assert ship(order(LIMIT)) == 0\n"
+        self.assertEqual(self.hits({"test_a.py": src}),
+                         [("test_a.py", "test_order_ships_free", 4,
+                           "assert ship(order(LIMIT)) == 0  [LIMIT: line 1]", "500_000 → 300_000")])
+
+    def test_imported_from_a_helper(self):
+        files = {"tests/data.py": "LIMIT = 500_000\n",
+                 "tests/test_a.py": "from tests.data import LIMIT\n\ndef test_order_ships_free():\n"
+                                    "    assert ship(order(LIMIT)) == 0\n"}
+        self.assertEqual([h[:4] for h in self.hits(files)],
+                         [("tests/test_a.py", "test_order_ships_free", 4,
+                           "assert ship(order(LIMIT)) == 0  [LIMIT: data line 1]")])
+
+    def test_names_that_are_not_the_constant(self):
+        for body in ("def test_order_ships_free():\n    total = 300_000\n    assert ship(order(total)) == 0\n",
+                     "def test_order_ships_free(total):\n    assert ship(order(total)) == 0\n",
+                     "def test_order_ships_free():\n    assert ship(order(total=1)) == 0\n",
+                     "def test_order_ships_free():\n    assert ship(order().total) == 0\n"):
+            tests = [h[1] for h in self.hits({"test_a.py": "total = 500_000\n\n" + body})]
+            self.assertNotIn("test_order_ships_free", tests, body)
+
+    def test_ruby_let_and_setup_attributes(self):
+        rb = "describe Order do\n  let(:total) { 500_000 }\n  it 'ships an order free' do\n    expect(ship(total)).to eq(0)\n  end\nend\n"
+        self.assertEqual([h[1] for h in self.hits({"order_spec.rb": rb})], ["ships an order free"])
+        py = ("class TestOrder:\n    def setup_method(self):\n        self.total = 500_000\n\n"
+              "    def test_order_ships_free(self):\n        assert ship(order(self.total)) == 0\n")
+        self.assertEqual([h[1] for h in self.hits({"test_a.py": py})], ["test_order_ships_free"])
