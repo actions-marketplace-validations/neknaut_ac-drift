@@ -6,6 +6,12 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The Action is named "Acceptance Criteria Drift" so it can be listed on the GitHub
+  Marketplace, where "ac-drift" clashes with an existing GitHub account. Workflows keep
+  using `neknaut/ac-drift@v0`.
+
 ## [0.2.1] - 2026-12-27
 
 ### Changed
