@@ -101,9 +101,9 @@ ac-drift --ac docs/checkout.md --base origin/main --fail-on medium
 
 ### Writing criteria
 
-Anything readable works: bullets, numbered lists, `AC1:` lines, `## AC1` headings, or
-Gherkin `Scenario:` blocks. When criteria have IDs, old and new are paired by ID;
-otherwise by wording. If the document has an "Acceptance criteria" heading (or
+Anything readable works: bullets, numbered lists, `AC1:` lines, `## AC1` headings, tables,
+paragraphs, or Gherkin `Scenario:` blocks. Old and new are paired by ID and wording, so
+inserting a criterion and renumbering the rest is fine. If the document has an "Acceptance criteria" heading (or
 "Tiêu chí chấp nhận"), only that part is read, so the rest of an issue can change freely.
 
 ## What it catches
@@ -116,6 +116,8 @@ otherwise by wording. If the document has an "Acceptance criteria" heading (or
 | `from 500,000đ` | `499_999`, `500_001` | boundary |
 | `"FREESHIP"` | `coupon="FREESHIP"` | string |
 | `Guest users can …` (removed) | `test_guest_checkout_allowed` | word |
+| `30 minutes` → `30 seconds` | `1800` → suggests `30` | value |
+| `can …` → `cannot …`, `at least 18` → `over 18` | tests on the same subject | meaning |
 | numbers in messages | `'Free shipping over 500k'` → suggests `300k` | value |
 
 It reads tests in Python, JavaScript/TypeScript, Go, Java, Kotlin, C#, Ruby, PHP, Rust,
@@ -145,7 +147,8 @@ because a session timeout changed from 30 to 15 minutes.
 Most teams keep acceptance criteria in issues, not in the repo. With this workflow, editing
 an issue's "Acceptance criteria" section gets a comment listing the tests that may now be
 wrong. Edits elsewhere in the issue, and issues without that section, are ignored, and the
-comment is updated, not repeated.
+comment is updated, not repeated. The text is compared with every earlier version, so a test
+left behind three edits ago stays listed until it is fixed.
 
 ```yaml
 # .github/workflows/ac-drift.yml
@@ -205,8 +208,10 @@ Or copy [`skills/ac-drift`](skills/ac-drift) into `.claude/skills/`.
 
 ## Limits
 
-- It matches literals and words. It does not run or understand your code: a test that
-  computes `THRESHOLD - 1` from a constant is found only if the constant is in a test file.
+- It matches literals and words. It does not run or understand your code: a test that uses a
+  constant such as `THRESHOLD` is missed, and the constant itself, if it is in a test file,
+  usually shows up only with `--min-confidence low`.
+- A condition added to a rule ("… for VIP members") is a `low` hint, hidden by default.
 - A rewrite with no numbers, strings or distinctive words in common gives little to match.
 - Small numbers (`1`, `3`) appear everywhere, so they count for less.
 - Findings are leads, not verdicts. Read them, or let the skill do it.
@@ -216,6 +221,7 @@ Or copy [`skills/ac-drift`](skills/ac-drift) into `.claude/skills/`.
 ```bash
 python -m unittest discover -s tests -t .
 python -m ac_drift examples/shipping/ac/v1.md examples/shipping/ac/v2.md --repo examples/shipping
+python benchmark/run.py    # labelled cases: what is found, missed and wrongly reported
 python docs/make_demo.py   # regenerate docs/demo.svg after changing the report
 ```
 

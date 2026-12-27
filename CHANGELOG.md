@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-27
+
 ### Changed
 
 - Issue edits are compared with every earlier version of the issue, not only the previous one.
@@ -122,7 +124,8 @@ All notable changes are listed here. The format follows
 - CLI with git mode (`--ac`, `--base`), text, Markdown and JSON output, and `--fail-on` for CI.
 - GitHub Action, Claude Code skill and plugin manifest.
 
-[Unreleased]: https://github.com/neknaut/ac-drift/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/neknaut/ac-drift/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/neknaut/ac-drift/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/neknaut/ac-drift/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/neknaut/ac-drift/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/neknaut/ac-drift/releases/tag/v0.2.0
