@@ -6,6 +6,32 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-27
+
+### Added
+
+- `--issue OWNER/REPO#N` reads a GitHub issue or pull request body and its edit history,
+  and compares the current text with the previous version, the first one, or the version
+  at a date (`--issue-old`).
+- Only the "Acceptance criteria" section is read when a document has one (English or
+  Vietnamese, Markdown or bold headings); `--section` picks another heading.
+- The GitHub Action comments on an issue when its criteria are edited, and updates that
+  same comment on later edits. New inputs `old`, `new`, `section`, `comment` and
+  `github-token`; new outputs `findings`, `high` and `untested`.
+- Animated terminal demo in the README, generated from the real output by
+  `docs/make_demo.py`.
+- Documentation in `docs/`: writing criteria, how matching and scoring work, CLI and
+  Action references.
+- Release workflow: GitHub releases, a moving `v0` tag for the Action, and PyPI publishing
+  through trusted publishing.
+- Contributing guide, issue forms (including one for missed or wrong findings), pull
+  request template and security policy.
+
+### Changed
+
+- Input errors (missing file or folder, git failure, unreadable glossary, unknown
+  section) print one line and exit with code 2 instead of a traceback or exit code 1.
+
 ## [0.1.0] - 2026-12-27
 
 ### Added
@@ -21,5 +47,6 @@ All notable changes are listed here. The format follows
 - CLI with git mode (`--ac`, `--base`), text, Markdown and JSON output, and `--fail-on` for CI.
 - GitHub Action, Claude Code skill and plugin manifest.
 
-[Unreleased]: https://github.com/neknaut/ac-drift/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/neknaut/ac-drift/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/neknaut/ac-drift/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/neknaut/ac-drift/releases/tag/v0.1.0
