@@ -1,5 +1,5 @@
 name: ac-drift
-description: Flag tests that still assert acceptance criteria changed in a pull request.
+description: Flag tests that still assert acceptance criteria changed in a pull request or an issue.
 author: neknaut
 branding:
   icon: alert-triangle
@@ -7,41 +7,72 @@ branding:
 
 inputs:
   ac-files:
-    description: Acceptance-criteria files to compare, separated by spaces or newlines.
-    required: true
+    description: Acceptance-criteria files tracked in git, separated by spaces or newlines. Compared with `base`.
+    required: false
+    default: ""
   base:
-    description: Git ref holding the old criteria. Defaults to the pull request base.
+    description: Git ref holding the old criteria. Defaults to the pull request base, then HEAD~1.
+    required: false
+    default: ""
+  old:
+    description: File with the old criteria (use with `new` instead of `ac-files`).
+    required: false
+    default: ""
+  new:
+    description: File with the new criteria.
+    required: false
+    default: ""
+  section:
+    description: Only read the part under this heading. Default is an "Acceptance criteria" heading when there is one.
     required: false
     default: ""
   repo:
     description: Folder to scan for tests.
     required: false
     default: "."
-  fail-on:
-    description: Fail the step when a finding reaches this level (never, low, medium, high).
-    required: false
-    default: "never"
   min-confidence:
     description: Hide findings below this level (low, medium, high).
     required: false
     default: "medium"
+  fail-on:
+    description: Fail the step when a finding reaches this level (never, low, medium, high).
+    required: false
+    default: "never"
+  comment:
+    description: Post the report as a comment on the issue or pull request (true, false, auto). Auto comments on issue edits only.
+    required: false
+    default: "auto"
+  github-token:
+    description: Token used to comment.
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  findings:
+    description: Number of tests flagged at or above min-confidence.
+    value: ${{ steps.run.outputs.findings }}
+  high:
+    description: Number of high-confidence findings.
+    value: ${{ steps.run.outputs.high }}
+  untested:
+    description: Number of new values in the criteria that no test uses yet.
+    value: ${{ steps.run.outputs.untested }}
 
 runs:
   using: composite
   steps:
-    - shell: bash
+    - id: run
+      shell: bash
       env:
-        AC_FILES: ${{ inputs.ac-files }}
-        AC_BASE: ${{ inputs.base || github.event.pull_request.base.sha || 'HEAD~1' }}
-        AC_REPO: ${{ inputs.repo }}
-        AC_FAIL_ON: ${{ inputs.fail-on }}
-        AC_MIN: ${{ inputs.min-confidence }}
         PYTHONPATH: ${{ github.action_path }}
-      run: |
-        status=0
-        for f in $AC_FILES; do
-          python3 -m ac_drift --ac "$f" --base "$AC_BASE" --repo "$AC_REPO" \
-            --min-confidence "$AC_MIN" --fail-on "$AC_FAIL_ON" --format md \
-            | tee -a "$GITHUB_STEP_SUMMARY" || status=1
-        done
-        exit $status
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        AC_AC_FILES: ${{ inputs.ac-files }}
+        AC_BASE: ${{ inputs.base }}
+        AC_OLD: ${{ inputs.old }}
+        AC_NEW: ${{ inputs.new }}
+        AC_SECTION: ${{ inputs.section }}
+        AC_REPO: ${{ inputs.repo }}
+        AC_MIN_CONFIDENCE: ${{ inputs.min-confidence }}
+        AC_FAIL_ON: ${{ inputs.fail-on }}
+        AC_COMMENT: ${{ inputs.comment }}
+      run: python3 -m ac_drift.action

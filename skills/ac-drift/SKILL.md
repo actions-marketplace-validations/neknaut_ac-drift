@@ -11,7 +11,9 @@ following the old wording, and everything stays green. This skill finds those te
 ## 1. Get the old and new criteria
 
 - AC file in git: old = the base branch version, new = the working tree.
-- AC pasted in chat or in a ticket: write both versions to temporary `.md` files,
+- AC in a GitHub issue or PR: use `--issue owner/repo#N`; it compares the body with the
+  version before the last edit (`--issue-old first` or a date for older ones).
+- AC pasted in chat or in another tracker: write both versions to temporary `.md` files,
   one criterion per bullet. Keep IDs such as `AC1:` if they exist.
 
 ## 2. Run the scanner
@@ -20,6 +22,7 @@ following the old wording, and everything stays green. This skill finds those te
 # pip install git+https://github.com/neknaut/ac-drift   (or run from a clone)
 python -m ac_drift OLD.md NEW.md --repo <project> --format json --min-confidence low
 python -m ac_drift --ac docs/story.md --base origin/main --repo . --format json --min-confidence low
+python -m ac_drift --issue owner/repo#42 --repo . --format json --min-confidence low
 ```
 
 The JSON lists each changed criterion with `findings` (test, file, line, matching

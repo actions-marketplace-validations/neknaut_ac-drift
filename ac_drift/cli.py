@@ -10,6 +10,7 @@ from typing import List, Optional
 
 from . import __version__
 from .analyze import CONFIDENCE, analyze
+from .github import GitHubError, issue_revisions, parse_issue_ref, pick_old, select_section
 from .report import render_json, render_markdown, render_text
 
 
@@ -47,7 +48,8 @@ def build_parser() -> argparse.ArgumentParser:
         description="Find tests that still assert acceptance criteria that have changed.",
         epilog="examples:\n"
                "  ac-drift story-v1.md story-v2.md --repo .\n"
-               "  ac-drift --ac docs/checkout.md --base origin/main --format md",
+               "  ac-drift --ac docs/checkout.md --base origin/main --format md\n"
+               "  ac-drift --issue acme/shop#42 --repo .",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     p.add_argument("old", nargs="?", help="file with the old acceptance criteria")
@@ -55,6 +57,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--ac", metavar="FILE", help="AC file tracked in git: compare --base with the working tree (or --head)")
     p.add_argument("--base", default="HEAD", metavar="REF", help="git ref holding the old AC (default: HEAD)")
     p.add_argument("--head", metavar="REF", help="git ref holding the new AC (default: the file on disk)")
+    p.add_argument("--issue", metavar="OWNER/REPO#N",
+                   help="GitHub issue or PR: compare its body with an earlier version (needs a token or `gh`)")
+    p.add_argument("--issue-old", default="previous", metavar="WHICH",
+                   help="earlier version to compare with: previous (default), first, or a date like 2026-12-01")
+    p.add_argument("--section", metavar="HEADING",
+                   help='only read the part under this heading (default: an "Acceptance criteria" heading if any)')
     p.add_argument("--repo", "-C", default=".", metavar="DIR", help="where to look for tests (default: .)")
     p.add_argument("--include", action="append", default=[], metavar="GLOB", help="scan these files as tests (repeatable)")
     p.add_argument("--exclude", action="append", default=[], metavar="GLOB", help="skip these files (repeatable)")
@@ -78,15 +86,29 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
-    if args.ac:
-        if args.old or args.new:
-            parser.error("use either OLD NEW or --ac, not both")
+    sources = sum(bool(x) for x in (args.ac, args.issue, args.old or args.new))
+    if sources > 1:
+        parser.error("use only one of: OLD NEW, --ac FILE, --issue REF")
+    if args.issue:
+        try:
+            owner, repo, number = parse_issue_ref(args.issue)
+            revisions = issue_revisions(owner, repo, number)
+            old_text, new_text = pick_old(revisions, args.issue_old), revisions[-1][1]
+        except (ValueError, GitHubError) as exc:
+            parser.exit(2, f"ac-drift: {exc}\n")
+    elif args.ac:
         old_text = git_show(args.base, args.ac)
         new_text = git_show(args.head, args.ac) if args.head else _read(args.ac)
     elif args.old and args.new:
         old_text, new_text = _read(args.old), _read(args.new)
     else:
-        parser.error("give OLD and NEW files, or --ac FILE")
+        parser.error("give OLD and NEW files, --ac FILE or --issue REF")
+
+    try:
+        old_text = select_section(old_text, args.section)
+        new_text = select_section(new_text, args.section)
+    except ValueError as exc:
+        parser.exit(2, f"ac-drift: {exc}\n")
 
     glossary = None
     if args.glossary:
