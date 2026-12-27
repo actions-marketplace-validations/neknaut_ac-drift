@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: neknaut/ac-drift@main
+      - uses: neknaut/ac-drift@v0
 ```
 
 The body before and after the edit comes from the event, so no extra API call is made.
@@ -38,7 +38,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0   # the old version comes from the PR base
-      - uses: neknaut/ac-drift@main
+      - uses: neknaut/ac-drift@v0
         with:
           ac-files: docs/stories/checkout.md docs/stories/refunds.md
           fail-on: high
@@ -74,7 +74,7 @@ The Markdown report is always written to the job summary.
 
 ```yaml
       - id: drift
-        uses: neknaut/ac-drift@main
+        uses: neknaut/ac-drift@v0
         with:
           ac-files: docs/checkout.md
       - if: steps.drift.outputs.high != '0'
