@@ -120,3 +120,62 @@ class ContextTests(unittest.TestCase):
             "- Free shipping over 500,000đ", "- Free shipping over 300,000đ",
         )
         self.assertEqual(res.changes[0].findings[0].hits[0].suggest, "500k → 300k")
+
+
+def one_test(name, body, old, new, **kw):
+    """Findings for a single Python test as [(confidence, suggestion of the first hit)]."""
+    res = run_on({"test_a.py": f"def {name}():\n    {body}\n"}, old, new, **kw)
+    return [(f.confidence, f.hits[0].suggest) for c in res.changes for f in c.findings]
+
+
+class ChangeKindTests(unittest.TestCase):
+    def test_unit_change(self):
+        body = "assert session_timeout() == 1800"
+        for new, want in (("30 seconds", "1800 → 30"), ("1 hour", "1800 → 3600")):
+            found = one_test("test_session_timeout", body, "- Session expires after 30 minutes.",
+                             f"- Session expires after {new}.")
+            self.assertEqual(found, [("medium", want)])
+        self.assertEqual(one_test("test_session_timeout", body, "- Session expires after 30 minutes.",
+                                  "- Session expires after 0.5 hours."), [])
+
+    def test_negation(self):
+        self.assertEqual(one_test("test_guest_checkout", "assert can_checkout('guest')",
+                                  "- Guest can checkout.", "- Guest cannot checkout."), [("medium", None)])
+
+    def test_comparison(self):
+        self.assertEqual(one_test("test_minimum_customer_age", "assert allowed(customer(age=18))",
+                                  "- Customer age is at least 18.", "- Customer age is over 18."), [("medium", None)])
+
+    def test_added_condition_is_a_low_hint(self):
+        old, new = "- Order shipping is free.", "- Order shipping is free for VIP members."
+        body = "assert order_shipping() == 0"
+        self.assertEqual(one_test("test_order_shipping", body, old, new), [])
+        self.assertEqual(one_test("test_order_shipping", body, old, new, min_confidence="low"), [("low", None)])
+
+    def test_swapped_values(self):
+        self.assertEqual([c for c, _ in one_test("test_password_length", "assert password_length_limits() == (10, 30)",
+                                                 "- Password length minimum 10 and maximum 30.",
+                                                 "- Password length minimum 30 and maximum 10.")], ["medium"])
+
+    def test_updated_test_is_not_flagged(self):
+        old, new = "- Customer minimum age is 18.", "- Customer minimum age is 19."
+        for body in ("assert allowed_age(19)", "assert allowed_age(19) and not allowed_age(18)"):
+            self.assertEqual(one_test("test_customer_minimum_age", body, old, new), [])
+        self.assertEqual(one_test("test_customer_minimum_age", "assert allowed_age(18)", old, new), [("high", "18 → 19")])
+
+    def test_all_values_on_a_line_are_reported(self):
+        found = one_test("test_order_shipping_fee", "assert fee(500_000) == (0, 30_000)",
+                         "- Order shipping is free from 500,000, else fee 30,000.",
+                         "- Order shipping is free from 300,000, else fee 20,000.")
+        self.assertEqual(found, [("high", "500_000 → 300_000, 30_000 → 20_000")])
+
+    def test_strings_match_whole_words_and_case(self):
+        self.assertEqual(one_test("test_order_status", "assert order_status() == 'token'",
+                                  '- Order status shows "OK".', '- Order status shows "DONE".'), [])
+        old, new = '- Login error is "Invalid Password".', '- Login error is "Invalid password".'
+        self.assertEqual(len(one_test("test_login_error", "assert error() == 'Invalid Password'", old, new)), 1)
+        self.assertEqual(one_test("test_login_error", "assert error() == 'Invalid password'", old, new), [])
+
+    def test_new_text_that_contains_the_old_one(self):
+        self.assertEqual(one_test("test_login_error", "assert login_error() == 'Wrong password, try again'",
+                                  '- Login error is "Wrong password".', '- Login error is "Wrong password, try again".'), [])

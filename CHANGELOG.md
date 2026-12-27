@@ -14,6 +14,14 @@ All notable changes are listed here. The format follows
 - `--fail-on` (and `fail-on`) below the minimum confidence now lowers the minimum; before, it
   had no effect.
 - The headline counts each test once.
+- Several old values on one line are reported together, each with its replacement.
+- A test that already contains the new value is flagged with less confidence.
+
+### Added
+
+- Rules that change without losing a value: a negation ("can" → "cannot"), a comparison
+  ("at least 18" → "over 18") or, as a low-confidence hint, a new condition. The JSON has
+  them as `meaning`.
 
 ### Fixed
 
@@ -22,6 +30,12 @@ All notable changes are listed here. The format follows
 - A version with the criteria heading is no longer compared with the whole text of one without.
 - Reports longer than GitHub's comment limit are shortened instead of rejected.
 - @mentions and HTML in criteria are neutralised in Markdown reports.
+- Text such as `0.001.235` or `1e999` in a test file no longer crashes the scan.
+- "30 minutes" → "30 seconds" and swapped values ("10 to 30" → "30 to 10") are noticed;
+  "60 minutes" → "1 hour" is not a change. Suggestions convert between units.
+- After "18" → "19", a test that checks 19 is no longer reported as a boundary of 18.
+- Quoted text matches whole words ("OK" is not in "token"), and a change of case counts.
+- `$1,500.50` and `1.500,50` are read correctly, and "100 m" is not 100 million.
 - Paragraphs, table rows and headings with numbers are read as criteria even when the
   document also has bullets. Before, they were skipped and changes to them went unnoticed.
 - Inserting a criterion and renumbering the rest no longer reports them all as changed.

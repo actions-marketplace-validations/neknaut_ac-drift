@@ -25,6 +25,8 @@ def _diff_summary(ch: Change) -> List[str]:
     if not ch.string_map:
         parts += [f'+"{s}"' for s in ch.added_strings]
     parts += [f"−{w}" for w in ch.removed_words[:8]]
+    if ch.meaning_text:
+        parts.append(ch.meaning_text)
     return parts
 
 
@@ -53,7 +55,8 @@ def _hit_text(hit: Hit) -> List[str]:
     if hit.kind == "word":
         return [f"{hit.code} removed word: {hit.found}"]
     lines = [f"{hit.line:>5} | {hit.code}"]
-    note = {"boundary": f"boundary of {hit.found}", "name": f"test name uses {hit.found}"}.get(hit.kind)
+    note = {"boundary": f"boundary of {hit.found}", "name": f"test name uses {hit.found}",
+            "meaning": f"same subject ({hit.found}), but the rule changed"}.get(hit.kind)
     detail = "; ".join(x for x in (note, hit.suggest) if x)
     if detail:
         lines.append(f"{'':>5} | {detail}")
@@ -76,7 +79,8 @@ def render_text(res: Result) -> str:
             out.append(f"  {f.confidence.upper():<7} {f.path}:{f.line}  {f.test}")
             for hit in f.hits:
                 out += [f"          {x}" for x in _hit_text(hit)]
-        if ch.old and not ch.findings and (ch.removed_numbers or ch.removed_strings or ch.removed_words):
+        if ch.old and not ch.findings and (
+                ch.removed_numbers or ch.removed_strings or ch.removed_words or ch.meaning):
             out.append("  no test seems to assert the old wording")
         if ch.untested:
             out.append(f"  untested: {', '.join(ch.untested)} (no test uses this yet)")
@@ -130,7 +134,7 @@ def render_markdown(res: Result, title: str = "ac-drift") -> str:
                     if hit.kind == "word":
                         evidence = f"{hit.code} removed word {_code(hit.found)}"
                     else:
-                        evidence = _code(hit.code) + (" (boundary)" if hit.kind == "boundary" else "")
+                        evidence = _code(hit.code) + {"boundary": " (boundary)", "meaning": " (same subject, the rule changed)"}.get(hit.kind, "")
                     out.append(f"| {conf} | {test} | {evidence} | {_code(hit.suggest) if hit.suggest else ''} |")
         if ch.untested:
             out += ["", "Untested: " + ", ".join(_code(u) for u in ch.untested)]
@@ -165,6 +169,7 @@ def to_dict(res: Result) -> dict:
                 "old_line": ch.old.line if ch.old else None, "new_line": ch.new.line if ch.new else None,
                 "removed": {"numbers": [n.label for n in ch.removed_numbers], "strings": ch.removed_strings, "words": ch.removed_words},
                 "added": {"numbers": [n.label for n in ch.added_numbers], "strings": ch.added_strings, "words": ch.added_words},
+                "meaning": ch.meaning_text or None,
                 "findings": [_finding(f) for f in ch.findings],
                 "untested": ch.untested,
             }

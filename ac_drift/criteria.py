@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from typing import Dict, List, Optional, Tuple
 
-from .text import fold
+from .text import fold, quoted_strings
 
 
 @dataclass
@@ -270,4 +270,5 @@ def pair_criteria(old: List[Criterion], new: List[Criterion], threshold: float =
 
 
 def is_unchanged(old: Criterion, new: Criterion) -> bool:
-    return _norm(old.text) == _norm(new.text)
+    # Quoted text is what users see, so there even upper and lower case matter.
+    return _norm(old.text) == _norm(new.text) and quoted_strings(old.text) == quoted_strings(new.text)

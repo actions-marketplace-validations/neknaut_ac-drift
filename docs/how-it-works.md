@@ -20,8 +20,16 @@ For every changed or removed criterion it records what disappeared:
 - **words**: keywords that are gone from the whole new document (a word that moved to
   another criterion is not "removed").
 
-When the same number of values were removed and added, they are paired in order, which is
-how a finding can suggest `500_000 → 300_000`.
+Times are compared as times: "60 minutes" → "1 hour" is no change, "30 minutes" → "30 seconds"
+is. When only the numbers differ, or the same number of values were removed and added, they are
+paired in order, which is how a finding can suggest `500_000 → 300_000`.
+
+Some rules change without losing a value. ac-drift also notes:
+
+- a **negation or restriction** that came or went: `not`, `cannot`, `without`, `only`, `except` …;
+- a **comparison** with another meaning: `at least 18` → `over 18`. `from 18` → `at least 18`
+  is the same rule;
+- a **new condition**: words were only added.
 
 ## 2. Tests
 
@@ -53,8 +61,12 @@ it is an assertion (`assert`, `expect`, `toBe`, `assertEquals`, `t.Errorf` …) 
 | removed word in the test's name | 2 each, at most 4 |
 | removed word in the test's body | 1 each, at most 2 |
 | words shared with the old criterion | 1 each, at most 3 |
+| nothing above, but the rule was negated, compared differently or got a new condition, and the test's name shares two words with it | 2 |
 
-Values under 10 and values that still appear elsewhere in the new criteria count half.
+Values under 10, values that still appear elsewhere in the new criteria, and values in a test
+that already contains the replacement count half; the last kind is never **high**. After a
+changed comparison, the unchanged number counts 2 on a strong line and 1 elsewhere, at most
+**medium**. A new condition alone is at most **low**.
 Literal evidence is capped at 8. A test with only word evidence needs at least two shared
 words to be considered at all.
 
