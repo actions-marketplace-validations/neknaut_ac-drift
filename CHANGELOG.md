@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-27
+
 ### Changed
 
 - The Action's report links each finding to the line of the test, with the path from the top of
@@ -148,7 +150,8 @@ All notable changes are listed here. The format follows
 - CLI with git mode (`--ac`, `--base`), text, Markdown and JSON output, and `--fail-on` for CI.
 - GitHub Action, Claude Code skill and plugin manifest.
 
-[Unreleased]: https://github.com/neknaut/ac-drift/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/neknaut/ac-drift/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/neknaut/ac-drift/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/neknaut/ac-drift/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/neknaut/ac-drift/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/neknaut/ac-drift/compare/v0.2.1...v0.2.2
