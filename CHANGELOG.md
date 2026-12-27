@@ -6,6 +6,11 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The Action's report links each finding to the line of the test, with the path from the top of
+  the repository. Before, the path started at the scanned folder.
+
 ## [0.4.0] - 2026-12-27
 
 ### Added

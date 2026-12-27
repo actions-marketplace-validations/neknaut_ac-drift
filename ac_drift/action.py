@@ -12,13 +12,15 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
+import urllib.parse
 from typing import List, Optional, Sequence, Tuple
 
 from .analyze import CONFIDENCE, Result, analyze_history
-from .cli import InputError, _read, git_show
+from .cli import InputError, _git, _read, git_show
 from .github import GitHubError, earlier_texts, find_section, issue_revisions, select_sections, upsert_comment
-from .report import fit, render_markdown
+from .report import Locate, _place, fit, render_markdown
 
 COMMENT_LIMIT = 65_000  # GitHub rejects comments over 65,536 characters
 SUMMARY_LIMIT = 300_000  # and job summaries over 1 MiB (characters can take several bytes)
@@ -90,6 +92,34 @@ def _distinct(texts: Sequence[str]) -> List[str]:
     return list(dict.fromkeys(texts))
 
 
+def _linker(repo: str) -> Locate:
+    """Show places as links to the scanned commit, with paths from the top of the repository.
+
+    Falls back to plain paths when the scanned folder is not a checkout of this repository.
+    """
+    name = os.environ.get("GITHUB_REPOSITORY")
+    folder = repo if os.path.isdir(repo) else os.path.dirname(os.path.abspath(repo))
+    if not name or not os.path.isdir(folder):
+        return _place
+    facts = []
+    for args in (["rev-parse", "HEAD"], ["rev-parse", "--show-prefix"], ["remote", "get-url", "origin"]):
+        out = _git(args, folder)
+        if out.returncode != 0:
+            return _place
+        facts.append(out.stdout.decode(errors="replace").strip())
+    commit, prefix, origin = facts
+    if not re.search(r"[/:]" + re.escape(name) + r"(?:\.git)?/?$", origin, re.I):
+        return _place
+    base = f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com').rstrip('/')}/{name}/blob/{commit}/"
+
+    def locate(path: str, line: int) -> str:
+        full = prefix + path
+        label = re.sub(r"([\\\[\]|*_`<])", r"\\\1", f"{full}:{line}")
+        return f"[{label}]({base}{urllib.parse.quote(full)}#L{line})"
+
+    return locate
+
+
 def _append(var: str, text: str) -> None:
     path = os.environ.get(var)
     if path:
@@ -148,10 +178,11 @@ def main() -> int:
         results.append((label, res))
 
     changed = [(label, res) for label, res in results if res.changes]
+    locate = _linker(_input("repo", ".") or ".") if changed else _place
     if len(changed) == 1:
-        report = render_markdown(changed[0][1])
+        report = render_markdown(changed[0][1], locate=locate)
     else:
-        report = "\n".join(render_markdown(res, title=f"ac-drift · {label}") for label, res in changed)
+        report = "\n".join(render_markdown(res, title=f"ac-drift · {label}", locate=locate) for label, res in changed)
     if not changed:
         report = "## ac-drift\n\nNo acceptance criteria changed.\n"
     print(report)
