@@ -1,0 +1,23 @@
+name: ac-drift
+
+# ac-drift on its own issues: edit the "Acceptance criteria" section of an issue and the
+# tests of examples/shipping are checked against the change.
+on:
+  issues:
+    types: [edited]
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: ac-drift-${{ github.event.issue.number }}
+
+jobs:
+  ac-drift:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: neknaut/ac-drift@v0
+        with:
+          repo: examples/shipping
