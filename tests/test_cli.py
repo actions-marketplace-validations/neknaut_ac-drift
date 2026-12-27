@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import unittest
 
+from ac_drift import cli
 from ac_drift.cli import main
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -47,6 +48,18 @@ class CliTests(unittest.TestCase):
                 main(args)
             self.assertEqual(cm.exception.code, 2, args)
             self.assertIn("ac-drift:", err.getvalue())
+
+    def test_encodings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "ac.md")
+            for data, want in (("- phí 5\r\n".encode("utf-16"), "- phí 5\n"), (b"\xef\xbb\xbf- a", "- a")):
+                with open(path, "wb") as fh:
+                    fh.write(data)
+                self.assertEqual(cli._read(path), want)
+            with open(path, "wb") as fh:
+                fh.write(b"- caf\xe9")
+            with self.assertRaises(cli.InputError):
+                cli._read(path)
 
     def test_usage_error(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as cm:

@@ -7,7 +7,9 @@ changed.
 ## 1. Criteria
 
 Both versions are split into criteria ([formats](writing-criteria.md)) and paired:
-first by ID, then by identical text, then by wording similarity (at least 50%). Each pair
+first by identical text, then by ID and wording together. The same ID is a strong hint, but a
+nearly identical text (75%) under a new number wins over an unrelated text under the old one.
+Without IDs, 50% similarity is enough. Each pair
 is *unchanged*, *changed*, *removed* (old only) or *added* (new only).
 
 For every changed or removed criterion it records what disappeared:

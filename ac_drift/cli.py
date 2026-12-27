@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import codecs
 import json
 import os
 import subprocess
@@ -18,12 +19,22 @@ class InputError(Exception):
     """Bad input: reported in one line, exit code 2."""
 
 
+def _decode(data: bytes, name: str) -> str:
+    """UTF-8, or UTF-16 with a byte order mark (what ``>`` writes in Windows PowerShell 5.1)."""
+    utf16 = data[:2] in (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)
+    try:
+        return data.decode("utf-16" if utf16 else "utf-8-sig").replace("\r\n", "\n")
+    except UnicodeDecodeError:
+        raise InputError(f"{name} is not UTF-8 text") from None
+
+
 def _read(path: str) -> str:
     try:
-        with open(path, encoding="utf-8-sig") as fh:
-            return fh.read()
+        with open(path, "rb") as fh:
+            data = fh.read()
     except OSError as exc:
         raise InputError(f"cannot read {path}: {exc.strerror or exc}") from None
+    return _decode(data, path)
 
 
 def _git(args: List[str], cwd: str) -> subprocess.CompletedProcess:
@@ -51,7 +62,7 @@ def git_show(ref: str, path: str) -> str:
         if "does not exist" in err or "exists on disk, but not in" in err:
             return ""
         raise InputError(f"git show {ref}:{rel} failed: {err}")
-    return shown.stdout.decode("utf-8-sig", errors="replace")
+    return _decode(shown.stdout, f"{ref}:{rel}")
 
 
 def build_parser() -> argparse.ArgumentParser:
