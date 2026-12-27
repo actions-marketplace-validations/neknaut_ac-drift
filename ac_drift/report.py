@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import List
+from typing import Callable, List
 
 from .analyze import Change, Finding, Hit, Result
 
@@ -113,7 +113,14 @@ def fit(text: str, limit: int) -> str:
     return text[:cut if cut > 0 else limit - len(note)] + note
 
 
-def render_markdown(res: Result, title: str = "ac-drift") -> str:
+Locate = Callable[[str, int], str]  # (path, line) -> how a place in a test file is shown
+
+
+def _place(path: str, line: int) -> str:
+    return f"{path}:{line}"
+
+
+def render_markdown(res: Result, title: str = "ac-drift", locate: Locate = _place) -> str:
     out = [f"## {title}", "", headline(res).replace("ac-drift: ", "")]
     for ch in res.changes:
         out += ["", f"### {_prose(ch.label)} · {_status(ch)}"]
@@ -130,7 +137,8 @@ def render_markdown(res: Result, title: str = "ac-drift") -> str:
                 for i, hit in enumerate(f.hits):
                     first = i == 0
                     conf = f"**{f.confidence}**" if first else ""
-                    test = f"{_code(f.test)}<br>{f.path}:{hit.line}" if first else f"{f.path}:{hit.line}"
+                    place = locate(f.path, hit.line)
+                    test = f"{_code(f.test)}<br>{place}" if first else place
                     if hit.kind == "word":
                         evidence = f"{hit.code} removed word {_code(hit.found)}"
                     else:

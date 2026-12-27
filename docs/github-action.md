@@ -79,7 +79,8 @@ then `ac-files`.
 | `high` | high-confidence findings |
 | `untested` | new values or strings no test uses yet |
 
-The Markdown report is always written to the job summary. In a comment, a very long report is
+The Markdown report is always written to the job summary. Each finding links to the line of the
+test in the scanned commit. In a comment, a very long report is
 shortened to fit GitHub's limit, and @mentions in the criteria do not notify anyone.
 
 ```yaml

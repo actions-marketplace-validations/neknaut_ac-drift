@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -148,3 +149,38 @@ class ActionTests(unittest.TestCase):
         with mock.patch.object(action, "upsert_comment") as post:
             self.run_action({"pull_request": {"number": 5}}, "pull_request", old=v1, new=v1, comment="true")
         self.assertEqual(post.call_args[1], {"create": False})
+
+
+class LinkTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = tmp.name
+        self.folder = os.path.join(self.root, "app one")
+        os.makedirs(self.folder)
+
+    def git(self, *args):
+        return subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True, text=True).stdout.strip()
+
+    def place(self, path, line=7):
+        with mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "acme/shop", "GITHUB_SERVER_URL": "https://ghe.example"}):
+            return action._linker(self.folder)(path, line)
+
+    def commit(self, origin):
+        self.git("init", "-q")
+        self.git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "x")
+        self.git("remote", "add", "origin", origin)
+
+    def test_link_from_the_top_of_the_repository(self):
+        self.commit("https://ghe.example/acme/shop")
+        sha = self.git("rev-parse", "HEAD")
+        self.assertEqual(self.place("tests/test_a.py"),
+                         f"[app one/tests/test\\_a.py:7](https://ghe.example/acme/shop/blob/{sha}/app%20one/tests/test_a.py#L7)")
+
+    def test_plain_path_for_another_repository(self):
+        self.commit("https://ghe.example/acme/shop-tests.git")
+        self.assertEqual(self.place("tests/test_a.py"), "tests/test_a.py:7")
+
+    def test_plain_path_outside_git(self):
+        with mock.patch.dict(os.environ, {"GIT_CEILING_DIRECTORIES": os.path.dirname(self.root)}):
+            self.assertEqual(self.place("tests/test_a.py"), "tests/test_a.py:7")
