@@ -88,7 +88,8 @@ listed as *untested*: the behaviour changed, and nothing checks the new version 
 
 ## What it cannot see
 
-- Values computed at run time (`THRESHOLD - 1`) unless the constant sits in a test file.
+- Values that come from a constant (`THRESHOLD - 1`). If the constant is in a test file, its own
+  line is reported, usually as **low**.
 - Expectations in snapshot files, fixtures in other formats, or mocks built elsewhere.
 - A rewrite that shares no numbers, strings or distinctive words with the tests.
 
