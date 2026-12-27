@@ -74,7 +74,7 @@ ac-drift story-old.md story-new.md --repo .
 # an AC file tracked in git: compare the base branch with your working tree
 ac-drift --ac docs/stories/checkout.md --base origin/main
 
-# a GitHub issue: compare its body with the version before the last edit
+# a GitHub issue: compare its body with every earlier version
 ac-drift --issue acme/shop#42
 ac-drift --issue https://github.com/acme/shop/issues/42 --issue-old 2026-12-01
 
@@ -91,7 +91,7 @@ ac-drift --ac docs/checkout.md --base origin/main --fail-on medium
 | `--repo DIR` | where to look for tests (default `.`) |
 | `--ac FILE --base REF [--head REF]` | read the old (and optionally new) version from git |
 | `--issue OWNER/REPO#N` | read a GitHub issue or PR body and its edit history (uses `GITHUB_TOKEN` or `gh`) |
-| `--issue-old previous\|first\|DATE` | which earlier version of the issue to compare with (default `previous`) |
+| `--issue-old all\|previous\|first\|DATE` | which earlier version of the issue to compare with (default `all`) |
 | `--section HEADING` | only read the part under this heading |
 | `--format text\|md\|json` | output format |
 | `--min-confidence low\|medium\|high` | hide weaker findings (default `medium`) |

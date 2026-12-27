@@ -2,6 +2,6 @@
 
 __version__ = "0.2.2"
 
-from .analyze import Result, analyze  # noqa: E402
+from .analyze import Result, analyze, analyze_history  # noqa: E402
 
-__all__ = ["analyze", "Result", "__version__"]
+__all__ = ["analyze", "analyze_history", "Result", "__version__"]

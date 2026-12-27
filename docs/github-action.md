@@ -20,7 +20,11 @@ jobs:
       - uses: neknaut/ac-drift@v0
 ```
 
-The body before and after the edit comes from the event, so no extra API call is made.
+The current text is compared with every earlier version of the issue, not only the one before
+the edit. A test that still checks a value from three edits ago stays in the report until it is
+fixed; those entries are marked "in an earlier edit". If the edit history cannot be read, the
+action warns and compares with the previous version only.
+
 Only the "Acceptance criteria" section is compared (see `section`). If it changed, the
 action posts one comment on the issue listing the tests that may now be wrong, and updates
 that same comment on later edits. Title edits and edits outside the section do nothing.
@@ -59,7 +63,7 @@ jobs:
 | `section` | auto | heading to read; auto uses an "Acceptance criteria" heading when present |
 | `require-section` | `auto` | skip documents without that heading: `true`, `false`, or `auto` (required for issue edits only) |
 | `repo` | `.` | folder to scan for tests |
-| `min-confidence` | `medium` | hide weaker findings |
+| `min-confidence` | `medium` | hide weaker findings (lowered to `fail-on` if that is weaker) |
 | `fail-on` | `never` | fail the step at this confidence or above |
 | `comment` | `auto` | `true`, `false`, or `auto` (comment on issue edits only) |
 | `github-token` | `github.token` | token used to comment |
@@ -75,7 +79,8 @@ then `ac-files`.
 | `high` | high-confidence findings |
 | `untested` | new values or strings no test uses yet |
 
-The Markdown report is always written to the job summary.
+The Markdown report is always written to the job summary. In a comment, a very long report is
+shortened to fit GitHub's limit, and @mentions in the criteria do not notify anyone.
 
 ```yaml
       - id: drift

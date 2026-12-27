@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import List
 
 from .analyze import Change, Finding, Hit, Result
@@ -32,12 +33,17 @@ def headline(res: Result) -> str:
         return "ac-drift: no acceptance criteria changed."
     statuses = {}
     for c in res.changes:
-        statuses[c.status] = statuses.get(c.status, 0) + 1
+        status = "changed earlier" if c.earlier else c.status
+        statuses[status] = statuses.get(status, 0) + 1
     what = ", ".join(f"{n} {s}" for s, n in statuses.items())
-    found = res.findings()
+    found = {(f.path, f.test, f.line) for f in res.findings()}
     levels = ", ".join(f"{res.count(l)} {l}" for l in ("high", "medium", "low") if res.count(l))
     tests = f"{_plural(len(found), 'test')} to review" + (f" ({levels})" if levels else "")
     return f"ac-drift: {what} · {tests} · scanned {_plural(res.files, 'file')}, {_plural(res.tests, 'test')}"
+
+
+def _status(ch: Change) -> str:
+    return f"{ch.status} in an earlier edit" if ch.earlier else ch.status
 
 
 # -- text ---------------------------------------------------------------------------
@@ -58,7 +64,7 @@ def render_text(res: Result) -> str:
     out = [headline(res)]
     for ch in res.changes:
         out.append("")
-        out.append(f"{ch.label}  {ch.status}")
+        out.append(f"{ch.label}  {_status(ch)}")
         if ch.old:
             out.append(f"  - {ch.old.text}")
         if ch.new:
@@ -88,14 +94,29 @@ def _code(text: str) -> str:
     return f"`` {text} ``" if "`" in text else f"`{text}`"
 
 
+def _prose(text: str) -> str:
+    """Quoted criteria are someone else's text: no HTML, and no @mention that pings people."""
+    text = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return re.sub(r"@(?=\w)", "@\u200b", text)
+
+
+def fit(text: str, limit: int) -> str:
+    """Cut a report at a line break so that it stays within ``limit`` characters."""
+    if len(text) <= limit:
+        return text
+    note = "\n\n*Report shortened. The rest is in the job summary or the command-line output.*\n"
+    cut = text.rfind("\n", 0, limit - len(note))
+    return text[:cut if cut > 0 else limit - len(note)] + note
+
+
 def render_markdown(res: Result, title: str = "ac-drift") -> str:
     out = [f"## {title}", "", headline(res).replace("ac-drift: ", "")]
     for ch in res.changes:
-        out += ["", f"### {ch.label} · {ch.status}"]
+        out += ["", f"### {_prose(ch.label)} · {_status(ch)}"]
         if ch.old:
-            out.append(f"> ~~{ch.old.text}~~" if ch.new else f"> ~~{ch.old.text}~~ (removed)")
+            out.append(f"> ~~{_prose(ch.old.text)}~~" + ("" if ch.new else " (removed)"))
         if ch.new:
-            out.append(f"> {ch.new.text}")
+            out.append(f"> {_prose(ch.new.text)}")
         diff = _diff_summary(ch)
         if diff:
             out += ["", "Changed: " + ", ".join(_code(d) for d in diff)]
@@ -139,7 +160,7 @@ def to_dict(res: Result) -> dict:
         },
         "criteria": [
             {
-                "id": ch.label, "status": ch.status,
+                "id": ch.label, "status": ch.status, "earlier": ch.earlier,
                 "old": ch.old.text if ch.old else None, "new": ch.new.text if ch.new else None,
                 "old_line": ch.old.line if ch.old else None, "new_line": ch.new.line if ch.new else None,
                 "removed": {"numbers": [n.label for n in ch.removed_numbers], "strings": ch.removed_strings, "words": ch.removed_words},

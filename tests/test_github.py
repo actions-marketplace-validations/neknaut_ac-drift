@@ -1,8 +1,10 @@
+import os
 import unittest
 from unittest import mock
 
 from ac_drift import github
-from ac_drift.github import find_section, issue_revisions, parse_issue_ref, pick_old, select_section, upsert_comment
+from ac_drift.github import (earlier_texts, find_section, issue_revisions, parse_issue_ref, pick_old,
+                             select_section, select_sections, upsert_comment)
 
 
 class RefTests(unittest.TestCase):
@@ -50,7 +52,8 @@ class CommentTests(unittest.TestCase):
         def fake(method, url, tok, body=None):
             calls.append((method, url))
             if method == "GET":
-                return [{"id": 5, "body": "hi"}, {"id": 9, "body": github.COMMENT_MARKER + "\nold"}]
+                return [{"id": 5, "body": "hi"}, {"id": 8, "body": github.COMMENT_MARKER + "\nfake", "user": {"type": "User"}, "author_association": "NONE"},
+                        {"id": 9, "body": github.COMMENT_MARKER + "\nold", "user": {"type": "Bot"}}]
             return {}
 
         with mock.patch.object(github, "request", side_effect=fake):
@@ -92,3 +95,45 @@ class SectionTests(unittest.TestCase):
         self.assertEqual(select_section("- just bullets"), "- just bullets")
         with self.assertRaises(ValueError):
             select_section(self.ISSUE, "Missing")
+
+    def test_heading_variants(self):
+        for heading in ("## ✅ Acceptance Criteria", "## 3. Acceptance criteria", "## User acceptance criteria",
+                        "Acceptance criteria:", "<h2>Acceptance criteria</h2>", "**Acceptance Criteria:**",
+                        "### Definition of done"):
+            with self.subTest(heading):
+                self.assertEqual(find_section(heading + "\n- x").strip(), "- x")
+        self.assertIsNone(find_section("## Acceptance testing notes\n- x"))
+        self.assertIsNone(find_section("```\n## Acceptance criteria\n```\n- x"))
+
+    def test_real_heading_beats_a_mention(self):
+        text = "This changes acceptance criteria for:\n- billing\n\n## Acceptance criteria\n- x"
+        self.assertEqual(find_section(text), "- x")
+
+    def test_labels_and_criteria_inside_a_section_do_not_end_it(self):
+        self.assertIn("- y", find_section("**Acceptance criteria**\n**AC1**\n- x\nRefunds:\n- y"))
+
+    def test_versions_are_compared_like_with_like(self):
+        self.assertEqual(select_sections(["- a"], "## Acceptance criteria\n- a"),
+                         (["- a"], "## Acceptance criteria\n- a"))
+        self.assertEqual(select_sections(["- a"], "## Rules\n- a", "Rules"), ([""], "- a"))
+        with self.assertRaises(ValueError):
+            select_sections(["- a"], "- b", "Rules")
+
+
+class UrlTests(unittest.TestCase):
+    def test_graphql_url(self):
+        for api, want in (("https://api.github.com", "https://api.github.com/graphql"),
+                          ("https://ghe.example/api/v3", "https://ghe.example/api/graphql")):
+            with mock.patch.dict("os.environ", {"GITHUB_API_URL": api}):
+                os.environ.pop("GITHUB_GRAPHQL_URL", None)
+                self.assertEqual(github._graphql_url(), want)
+
+
+class HistoryTests(unittest.TestCase):
+    def test_earlier_texts(self):
+        self.assertEqual(earlier_texts([("1", "a"), ("2", "b"), ("3", "a"), ("4", "c")], "c"), ["a", "b"])
+
+    def test_no_new_comment_when_only_updating(self):
+        with mock.patch.object(github, "request", return_value=[]) as req:
+            upsert_comment("a", "b", 3, "report", tok="t", create=False)
+        self.assertEqual([c[0][0] for c in req.call_args_list], ["GET"])

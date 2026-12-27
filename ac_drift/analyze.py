@@ -57,6 +57,7 @@ class Change:
     elsewhere: Set[int] = field(default_factory=set)
     findings: List[Finding] = field(default_factory=list)
     untested: List[str] = field(default_factory=list)
+    earlier: bool = False  # drift left over from an edit before the latest one
 
     @property
     def label(self) -> str:
@@ -237,23 +238,38 @@ def _untested(ch: Change, values: Set[float], strings: List[str]) -> List[str]:
 def analyze(old_text: str, new_text: str, root: str = ".", *, include: Sequence[str] = (),
             exclude: Sequence[str] = (), glossary: Optional[Dict[str, str]] = None,
             min_confidence: str = "medium") -> Result:
+    return analyze_history([old_text], new_text, root, include=include, exclude=exclude,
+                           glossary=glossary, min_confidence=min_confidence)
+
+
+def analyze_history(old_texts: Sequence[str], new_text: str, root: str = ".", *, include: Sequence[str] = (),
+                    exclude: Sequence[str] = (), glossary: Optional[Dict[str, str]] = None,
+                    min_confidence: str = "medium") -> Result:
+    """Compare the current criteria with several earlier versions, newest first.
+
+    The first version gives the main report. Older ones only add what it does not already
+    show, marked ``earlier``: a test that still asserts a value from three edits ago is
+    just as stale, and fixing a typo in the criteria must not hide it.
+    """
     lex = Lexicon(glossary)
-    old_c = parse_criteria(old_text)
     new_c = parse_criteria(new_text)
     all_new_values = [n.value for c in new_c for n in parse_numbers(c.text)]
     all_new_words: Set[str] = set()
     for c in new_c:
         all_new_words |= lex.keywords(c.text)
 
-    changes: List[Change] = []
+    versions: List[List[Change]] = []
     unchanged = 0
-    for o, n in pair_criteria(old_c, new_c):
-        if o and n and is_unchanged(o, n):
-            unchanged += 1
-            continue
-        changes.append(_diff(o, n, all_new_values, all_new_words, lex))
+    for index, old_text in enumerate(old_texts):
+        changes: List[Change] = []
+        for o, n in pair_criteria(parse_criteria(old_text), new_c):
+            if o and n and is_unchanged(o, n):
+                unchanged += index == 0
+                continue
+            changes.append(_diff(o, n, all_new_values, all_new_words, lex))
+        versions.append(changes)
 
-    if not changes:
+    if not any(versions):
         return Result(changes=[], unchanged=unchanged, files=0, tests=0)
 
     units, files = collect_units(root, lex, include, exclude)
@@ -267,13 +283,32 @@ def analyze(old_text: str, new_text: str, root: str = ".", *, include: Sequence[
             pool_strings.append(fold(ln.text))
 
     floor = CONFIDENCE[min_confidence]
-    for ch in changes:
-        if ch.old is not None:
-            found = [f for f in (_score(ch, u) for u in units) if f and CONFIDENCE[f.confidence] >= floor]
-            found.sort(key=lambda f: (-f.score, f.path, f.line))
-            ch.findings = found
-        if ch.new is not None:
-            ch.untested = _untested(ch, pool_values, pool_strings)
+    seen_hits: Set[Tuple[str, str, int, str, str]] = set()
+    seen_untested: Set[str] = set()
+    report: List[Change] = []
+    for index, changes in enumerate(versions):
+        for ch in changes:
+            if ch.old is not None:
+                found = [f for f in (_score(ch, u) for u in units) if f and CONFIDENCE[f.confidence] >= floor]
+                found.sort(key=lambda f: (-f.score, f.path, f.line))
+                ch.findings = found
+            if ch.new is not None:
+                ch.untested = _untested(ch, pool_values, pool_strings)
+            if index:
+                ch.earlier = True
+                ch.findings = [f for f in ch.findings if not _hit_keys(f) <= seen_hits]
+                ch.untested = [u for u in ch.untested if u not in seen_untested]
+                if not (ch.findings or ch.untested):
+                    continue
+            report.append(ch)
+        for ch in changes:
+            seen_untested.update(ch.untested)
+            for f in ch.findings:
+                seen_hits |= _hit_keys(f)
 
     tests = sum(1 for u in units if not u.name.startswith("("))
-    return Result(changes=changes, unchanged=unchanged, files=files, tests=tests)
+    return Result(changes=report, unchanged=unchanged, files=files, tests=tests)
+
+
+def _hit_keys(f: Finding) -> Set[Tuple[str, str, int, str, str]]:
+    return {(f.path, f.test, h.line, h.kind, h.found) for h in f.hits}
