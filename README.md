@@ -118,6 +118,9 @@ inserting a criterion and renumbering the rest is fine. If the document has an "
 | `Guest users can …` (removed) | `test_guest_checkout_allowed` | word |
 | `30 minutes` → `30 seconds` | `1800` → suggests `30` | value |
 | `can …` → `cannot …`, `at least 18` → `over 18` | tests on the same subject | meaning |
+| `500,000đ` | `FREE_FROM = 500_000`, used in the test or imported from a test helper | value |
+| `Guests can check out` | `test_anonymous_purchase` | word |
+| a condition added: `… on their first order` | tests of the old, wider rule | meaning |
 | numbers in messages | `'Free shipping over 500k'` → suggests `300k` | value |
 
 It reads tests in Python, JavaScript/TypeScript, Go, Java, Kotlin, C#, Ruby, PHP, Rust,
@@ -208,10 +211,10 @@ Or copy [`skills/ac-drift`](skills/ac-drift) into `.claude/skills/`.
 
 ## Limits
 
-- It matches literals and words. It does not run or understand your code: a test that uses a
-  constant such as `THRESHOLD` is missed, and the constant itself, if it is in a test file,
-  usually shows up only with `--min-confidence low`.
-- A condition added to a rule ("… for VIP members") is a `low` hint, hidden by default.
+- It matches literals and words. It does not run or understand your code. Constants are
+  followed within test files, not through values computed by functions or fixtures.
+- Common synonyms are built in (guest = anonymous, checkout = purchase, cart = basket …). If
+  your code uses its own words, map them with `--glossary`, or let the skill look for them.
 - A rewrite with no numbers, strings or distinctive words in common gives little to match.
 - Small numbers (`1`, `3`) appear everywhere, so they count for less.
 - Findings are leads, not verdicts. Read them, or let the skill do it.

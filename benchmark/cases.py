@@ -259,7 +259,7 @@ def test_shipping_cost(kind, fee):
 def test_shipping_address_is_required():
     assert ship(address=None).error == 'address'
 """}, ["test_shipping_cost"]),
-    # Known to be hard for text matching.
+    # Hard for text matching.
     Case("hard: value computed from a constant",
          "- Orders from 500,000đ get free shipping.", "- Orders from 300,000đ get free shipping.",
          {"tests/test_shipping.py": """
@@ -280,4 +280,102 @@ def test_anonymous_purchase():
 def test_members_get_free_returns():
     assert return_fee(member, order_number=5) == 0
 """}, ["test_members_get_free_returns"]),
+    Case("constant in a Java test class",
+         "- Orders from 500,000đ get free shipping.", "- Orders from 300,000đ get free shipping.",
+         {"ShippingTest.java": """
+class ShippingTest {
+  private static final int LIMIT = 500_000;
+  private static final int RETRIES = 3;
+
+  @Test
+  void orderShipsFree() {
+    assertEquals(0, shippingFee(order(LIMIT)));
+  }
+
+  @Test
+  void orderShippingIsRetried() {
+    assertEquals(RETRIES, ship(order(1)).attempts());
+  }
+}
+"""}, ["orderShipsFree"]),
+    Case("constant imported from a test helper",
+         "- The session expires after 30 minutes.", "- The session expires after 15 minutes.",
+         {"tests/constants.ts": "export const SESSION_TTL = 1800;\nexport const PAGE = 20;\n",
+          "tests/session.test.ts": """
+import { SESSION_TTL, PAGE } from './constants';
+
+test('session expires', () => {
+  expect(newSession().ttl).toBe(SESSION_TTL);
+});
+test('session list is paged', () => {
+  expect(sessions().length).toBe(PAGE);
+});
+"""}, ["session expires"]),
+    Case("constant imported from the product code follows the code",
+         "- Orders from 500,000đ get free shipping.", "- Orders from 300,000đ get free shipping.",
+         {"shop/config.py": "FREE_FROM = 500_000\n",
+          "tests/test_shipping.py": """
+from shop.config import FREE_FROM
+
+def test_free_shipping_order():
+    assert shipping_fee(order(FREE_FROM)) == 0
+"""}, []),
+    Case("table of test data in a constant",
+         "- Shipping costs 30,000đ, or 50,000đ for bulky items.", "- Shipping costs 30,000đ, or 70,000đ for bulky items.",
+         {"test_fees.py": """
+FEES = [
+    ('normal', 30_000),
+    ('bulky', 50_000),
+]
+
+@pytest.mark.parametrize('kind,fee', FEES)
+def test_shipping_cost(kind, fee):
+    assert shipping_cost(item(kind)) == fee
+"""}, ["test_shipping_cost"]),
+    Case("a local variable hides the constant",
+         "- Orders from 500,000đ get free shipping.", "- Orders from 300,000đ get free shipping.",
+         {"test_shipping.py": """
+total = 500_000
+
+def test_free_shipping_order():
+    total = 300_000
+    assert shipping_fee(order(total)) == 0
+"""}, []),
+    Case("synonyms: basket and voucher",
+         "- A voucher can be applied to the cart twice.", "- A voucher can not be applied to the cart twice.",
+         {"coupon.test.js": """
+test('coupon applied to basket twice', () => {
+  expect(apply(apply(basket, code), code).ok).toBe(true);
+});
+test('basket is empty at first', () => {
+  expect(basket.size).toBe(0);
+});
+"""}, ["coupon applied to basket twice"]),
+    Case("synonyms: sign in and log in",
+         "- Visitors must sign in to download invoices.", "- Visitors can download invoices with a link.",
+         {"test_invoices.py": """
+def test_login_needed_to_download_invoice():
+    assert download_invoice(user=None).status == 401
+
+def test_invoice_has_a_number():
+    assert invoice().number
+"""}, ["test_login_needed_to_download_invoice"]),
+    Case("condition added, one test already covers it",
+         "- Customers can cancel orders.", "- Customers can cancel orders before dispatch.",
+         {"test_cancel.py": """
+def test_customer_can_cancel_order():
+    assert cancel(order(status='dispatched')).ok
+
+def test_customer_cancel_order_before_dispatch():
+    assert cancel(order(status='new')).ok
+
+def test_customer_order_history():
+    assert customer().orders == []
+"""}, ["test_customer_can_cancel_order"]),
+    Case("sentence only polished",
+         "- Customers can cancel orders.", "- Customers can always cancel their orders.",
+         {"test_cancel.py": """
+def test_customer_can_cancel_order():
+    assert cancel(order()).ok
+"""}, []),
 ]

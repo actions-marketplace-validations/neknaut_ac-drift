@@ -42,6 +42,11 @@ class Line:
     nums: List[Tuple[str, float]]
     strings: List[Tuple[str, str]]  # (raw, folded)
     string_nums: List[Num]
+    note: str = ""  # where values that are not on this line come from
+
+    @property
+    def shown(self) -> str:
+        return self.text.strip() + self.note
 
 
 @dataclass
@@ -93,7 +98,13 @@ def iter_test_files(root: str, include: Sequence[str] = (), exclude: Sequence[st
 Span = Tuple[str, int, int, int]
 
 
-def _mask(lines: List[str], ext: str) -> Tuple[List[str], Set[int]]:
+_PLAIN = re.compile(r"[^\"'`/#]+")  # code that cannot start a string or comment
+_INSIDE = re.compile(r"[^\"'`*\\]*")  # text that cannot end one
+
+Masked = Tuple[List[str], Set[int]]
+
+
+def _mask(lines: List[str], ext: str) -> Masked:
     """Blank out strings and comments so that only code structure is left.
 
     Returns the masked lines (same length as the originals) and the indexes of lines that
@@ -123,8 +134,14 @@ def _mask(lines: List[str], ext: str) -> Tuple[List[str], Set[int]]:
                     i += len(closing)
                     closing = ""
                     continue
-                buf.append(" ")
-                i += 1
+                size = len(_INSIDE.match(line, i + 1).group(0)) + 1  # type: ignore[union-attr]
+                buf.append(" " * size)
+                i += size
+                continue
+            plain = _PLAIN.match(line, i)
+            if plain:
+                buf.append(plain.group(0))
+                i = plain.end()
                 continue
             ch = line[i]
             triple = next((t for t in triples if line.startswith(t, i)), "")
@@ -163,9 +180,9 @@ def _indent(line: str) -> int:
 _PY_DEF = re.compile(r"^(\s*)(?:async\s+)?def\s+(test\w*)\s*\(")
 
 
-def _py_units(lines: List[str]) -> List[Span]:
+def _py_units(lines: List[str], masked: Masked) -> List[Span]:
     spans: List[Span] = []
-    code, inside = _mask(lines, ".py")
+    code, inside = masked
     for i, line in enumerate(code):
         m = _PY_DEF.match(line)
         if not m:
@@ -258,9 +275,9 @@ def _block_end(code: List[str], i: int, method: bool) -> int:
     return limit - 1 if opened else i
 
 
-def _brace_units(lines: List[str], ext: str) -> List[Span]:
+def _brace_units(lines: List[str], ext: str, masked: Masked) -> List[Span]:
     js = CODE_EXTS.get(ext) == "js"
-    code, inside = _mask(lines, ext)
+    code, inside = masked
     starts: List[Tuple[str, int, int, bool]] = []  # name ("" for calls), first line, body line, is a method
     pending: Optional[int] = None
 
@@ -384,20 +401,144 @@ def _unit(path: str, name: str, idxs: List[int], body: int, lines: List[str], la
     )
 
 
+# -- constants ----------------------------------------------------------------------
+
+
+@dataclass
+class Constant:
+    """A named value outside the tests: ``FREE_FROM = 500_000``, or a table of test data."""
+
+    name: str
+    lines: List[Line]
+
+
+_CONST_DEF = re.compile(
+    r"^\s*(?:(?:export|public|private|protected|internal|static|final|const|let|var|val|readonly)\s+)*"
+    r"(?:(?:self|this)\.|@|\$)?(?:[\w.]+(?:<[^=]*>)?(?:\[\])?\s+)?(?P<name>[A-Za-z_]\w+)\s*(?::\s*[^=]+?)?\s*:?=(?![=>~])(?P<value>.*)$"
+)
+_RB_LET = re.compile(r"^\s*let!?\(:(?P<name>\w+)\)\s*(?P<value>\{.*)$")
+
+
+def _definition(code: str) -> Optional["re.Match[str]"]:
+    if code.rstrip().endswith(","):
+        return None  # a keyword argument in a longer call
+    return _CONST_DEF.match(code) or _RB_LET.match(code)
+
+
+def _constants(lines: List[str], code: List[str], rest: List[int], lang: str) -> List[Constant]:
+    out: List[Constant] = []
+    done = -1
+    outside = set(rest)
+    for i in rest:
+        m = _definition(code[i]) if i > done else None
+        if not m:
+            continue
+        depth = 0
+        end = i
+        for j in range(i, min(len(lines), i + 50)):
+            text = m.group("value") if j == i else code[j]
+            depth += sum(text.count(c) for c in "([{") - sum(text.count(c) for c in ")]}")
+            end = j
+            if depth <= 0:
+                break
+        value = "\n".join([m.group("value")] + code[i + 1:end + 1])
+        name = m.group("name")
+        if depth > 0 or re.search(r"=>|->|\bfunction\b|\blambda\b", value):
+            continue
+        if re.search(r"\w\s*\(", value) and not name.isupper():
+            continue  # client = Client(timeout=30) is an object, not the value 30
+        done = end
+        data = [_line(j + 1, lines[j], True, lang) for j in range(i, end + 1) if j in outside]
+        data = [ln for ln in data if ln.nums or ln.strings]
+        if data:
+            out.append(Constant(name, data))
+    return out
+
+
+@dataclass
+class _File:
+    path: str
+    units: List[Unit]
+    code: List[str]  # masked lines
+    lang: str
+    bodies: List[int]  # for each test unit, the index of its first body line
+    constants: List[Constant]
+    outside: Optional[Unit]  # lines that belong to no test
+
+    def link(self, constants: List[Constant], source: str = "") -> Set[int]:
+        """Give each test the values of the constants it uses. Returns the source lines used."""
+        used: Set[int] = set()
+        for const in constants:
+            use = re.compile(r"(?:(?<![\w.])|(?<=self\.)|(?<=this\.)|(?<=\b" + re.escape(source or const.name) + r"\.))"
+                             + re.escape(const.name) + r"(?!\w)(?!\s*(?:=(?!=)|:(?!:)))")
+            for unit, body in zip(self.units, self.bodies):
+                first = unit.lines[0].no - 1
+                code = self.code[first:unit.end]
+                defs = [_definition(c) for c in code]
+                if any(d and d.group("name") == const.name for d in defs):
+                    continue  # a local variable hides it
+                if self.lang == "py" and use.search(code[body - first].split("(", 1)[-1]):
+                    continue  # so does a parameter
+                at = [ln for ln, c in zip(unit.lines, code) if use.search(c)]
+                if not at:
+                    continue
+                line = next((ln for ln in at if ln.strong), at[0])
+                where = f"{source} line" if source else "line"
+                line.note += f"  [{const.name}: {where} {const.lines[0].no}]"
+                for ln in const.lines:
+                    line.nums = line.nums + ln.nums
+                    line.strings = line.strings + ln.strings
+                    line.string_nums = line.string_nums + ln.string_nums
+                    used.add(ln.no)
+        return used
+
+    def drop(self, used: Set[int]) -> None:
+        """Values reported through a test need not be reported again where they are defined."""
+        for ln in self.outside.lines if self.outside else []:
+            if ln.no in used:
+                ln.nums, ln.strings, ln.string_nums = [], [], []
+
+
+def _link_files(files: List[_File]) -> None:
+    """Follow constants that a test file imports from another test file, such as tests/constants.py."""
+    for helper in files:
+        stem = os.path.splitext(os.path.basename(helper.path))[0]
+        if not helper.constants or stem in ("index", "__init__"):
+            continue
+        used: Set[int] = set()
+        for user in files:
+            if user is helper or not user.outside:
+                continue
+            top = "\n".join(ln.text for ln in user.outside.lines)
+            if not re.search(r"\b" + re.escape(stem) + r"\b", top):
+                continue
+            own = {c.name for c in user.constants}
+            wanted = [c for c in helper.constants if c.name not in own and c.name.isupper()]
+            imported = [c for c in wanted if re.search(r"\b" + c.name + r"\b", top)
+                        or any(f"{stem}.{c.name}" in line for line in user.code)]
+            used |= user.link(imported, stem)
+        helper.drop(used)
+
+
 def units_for_file(path: str, text: str, lex: Lexicon) -> List[Unit]:
+    return _parse(path, text, lex).units
+
+
+def _parse(path: str, text: str, lex: Lexicon) -> _File:
     ext = os.path.splitext(path)[1]
     lang = CODE_EXTS.get(ext, "brace")
     lines = text.splitlines()
     if not lines:
-        return []
+        return _File(path, [], [], lang, [], [], None)
+    masked: Masked = (lines, set()) if lang == "feature" else _mask(lines, ext)
     if lang == "py":
-        spans = _py_units(lines)
+        spans = _py_units(lines, masked)
     elif lang == "rb":
         spans = _rb_units(lines)
     elif lang == "feature":
         spans = _feature_units(lines)
     else:
-        spans = _brace_units(lines, ext)
+        spans = _brace_units(lines, ext, masked)
 
     units: List[Unit] = []
     covered: Set[int] = set()
@@ -406,21 +547,27 @@ def units_for_file(path: str, text: str, lex: Lexicon) -> List[Unit]:
         covered.update(idxs)
         units.append(_unit(path, name, idxs, body, lines, lang, lex))
     rest = [i for i in range(len(lines)) if i not in covered and lines[i].strip()]
+    bodies = [body for _, _, body, _ in spans]
+    outside = None
     if rest:
-        name = "(module level)" if spans else "(whole file)"
-        units.append(_unit(path, name, rest, -1, lines, lang, lex))
-    return units
+        outside = _unit(path, "(module level)" if spans else "(whole file)", rest, -1, lines, lang, lex)
+    code = masked[0]
+    constants = [] if lang == "feature" else _constants(lines, code, rest, lang)
+    parsed = _File(path, units, code, lang, bodies, constants, outside)
+    parsed.drop(parsed.link(constants))
+    if outside:
+        units.append(outside)
+    return parsed
 
 
 def collect_units(root: str, lex: Lexicon, include: Sequence[str] = (), exclude: Sequence[str] = ()) -> Tuple[List[Unit], int]:
-    units: List[Unit] = []
-    files = 0
+    files: List[_File] = []
     for path, rel in iter_test_files(root, include, exclude):
         try:
             with open(path, encoding="utf-8", errors="replace") as fh:
                 text = fh.read()
         except OSError:
             continue
-        files += 1
-        units.extend(units_for_file(rel, text, lex))
-    return units, files
+        files.append(_parse(rel, text, lex))
+    _link_files(files)
+    return [u for f in files for u in f.units], len(files)

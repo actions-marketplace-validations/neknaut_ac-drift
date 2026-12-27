@@ -7,7 +7,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple
 from .criteria import Criterion, is_unchanged, pair_criteria, parse_criteria
 from .scan import Unit, collect_units
 from .text import (Lexicon, Num, close, comparisons, contains_phrase, fold, format_like, is_int, negations,
-                   parse_numbers, quoted_strings, without_numbers)
+                   parse_numbers, quoted_strings, stem, without_numbers)
 
 CONFIDENCE = {"low": 1, "medium": 2, "high": 3}
 
@@ -17,6 +17,9 @@ W_BOUNDARY_STRONG, W_BOUNDARY = 3, 1
 W_STRING_STRONG, W_STRING = 4, 2
 W_NAME_VALUE = 3
 W_MEANING = 2
+# Words that polish a sentence without adding a condition to the rule.
+FILLER = {stem(w) for w in """always also now currently automatically automatic immediately successfully correctly
+properly simply easily directly please able""".split()}
 LITERAL_CAP = 8
 HIGH, MEDIUM, LOW = 6, 4, 2
 
@@ -121,8 +124,10 @@ def _diff_meaning(ch: Change, old_text: str, new_text: str) -> None:
         ch.meaning_text = f"comparison: {', '.join(before) or 'none'} → {', '.join(after) or 'none'}"
         ch.kept_numbers = [n for n in _unique(parse_numbers(old_text))
                            if not any(n is r or n.same_as(r) for r in ch.removed_numbers)]
-    elif ch.added_words and not (ch.removed_numbers or ch.removed_strings or ch.removed_words):
-        ch.meaning, ch.meaning_text = "condition", "new wording: " + ", ".join(ch.added_words[:8])
+    elif not (ch.removed_numbers or ch.removed_strings or ch.removed_words):
+        added = [w for w in ch.added_words if w not in FILLER]
+        if added:
+            ch.meaning, ch.meaning_text = "condition", "new wording: " + ", ".join(added[:8])
 
 
 def _diff(old: Optional[Criterion], new: Optional[Criterion], all_new_numbers: List[Num],
@@ -267,11 +272,11 @@ class _Scorer:
         if ch.removed_numbers or ch.removed_strings or ch.kept_numbers:
             for ln in unit.lines:
                 for raw, value in ln.nums:
-                    self.number(ln.no, ln.text, raw, value, lambda v, r=raw: format_like(r, v), ln.strong)
+                    self.number(ln.no, ln.shown, raw, value, lambda v, r=raw: format_like(r, v), ln.strong)
                 for n in ln.string_nums:
-                    self.number(ln.no, ln.text, n.text, n.value, n.written, ln.strong)
+                    self.number(ln.no, ln.shown, n.text, n.value, n.written, ln.strong)
                 for raw, folded in ln.strings:
-                    self.string(ln.no, ln.text, raw, folded, ln.strong)
+                    self.string(ln.no, ln.shown, raw, folded, ln.strong)
             for n in unit.name_nums:
                 self.number(unit.start, unit.name, n.text, n.value, n.written, True, name=True)
         literal = min(self.literal, LITERAL_CAP)
@@ -292,7 +297,14 @@ class _Scorer:
             if not (ch.meaning and about_it) or ch.kept_numbers:
                 return None
             meaning = W_MEANING
-            self.cap = HIGH - 1 if ch.meaning != "condition" else MEDIUM - 1
+            self.cap = HIGH - 1
+            if ch.meaning == "condition":
+                # The old rule may still hold in this test, so ask for a name that states nearly
+                # the whole rule, and for a test that does not know about the condition yet.
+                added = set(ch.added_words) - FILLER
+                aware = 2 * len(added & unit.tokens) > len(added)
+                if aware or 4 * named < 3 * len(ch.context):
+                    self.cap = MEDIUM - 1
             hits.append(Hit(unit.start, "meaning", unit.name, ", ".join(ctx)))
         if in_name or in_body:
             where = "test name" if in_name else "test body"

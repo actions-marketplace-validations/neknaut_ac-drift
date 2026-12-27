@@ -14,6 +14,8 @@ from typing import Dict, Iterator, List, Optional, Set, Tuple
 
 def fold(text: str) -> str:
     """Lower-case and strip diacritics: 'Đơn hàng' -> 'don hang'."""
+    if text.isascii():
+        return text.lower()
     text = text.replace("đ", "d").replace("Đ", "D")
     text = unicodedata.normalize("NFD", text)
     text = "".join(ch for ch in text if unicodedata.category(ch) != "Mn")
@@ -126,6 +128,43 @@ GLOSSARY: Dict[str, str] = {
 
 _WORD_RE = re.compile(r"[a-z]+")
 
+# Different names for the same thing in stories and in code. The first word stands for all, so
+# a concept counts once however it is written. Kept to words that rarely mean anything else.
+_SYNONYMS = """
+guest anonymous visitor unauthenticated
+checkout purchase purchased purchasing buy buying bought
+login signin logon
+logout signout logoff
+register signup registration registered registering
+pay payment paid paying
+shipping ship shipment shipped delivery deliver delivered
+cart basket
+coupon voucher
+discount rebate
+refund refunded refunding reimburse reimbursement
+cancel cancelled canceled cancelling cancellation
+expire expired expiry expiration
+delete deleted remove removed deletion removal
+upload uploaded uploading
+customer shopper buyer
+password passwd pwd passcode
+stock inventory
+quantity qty
+maximum max
+minimum min
+fee surcharge
+"""
+_CANONICAL = {w: group.split()[0] for group in _SYNONYMS.strip().splitlines() for w in group.split()}
+_TWO_WORDS = [
+    (re.compile(r"(?<![a-z])" + verb + r"[ _-]" + particle + r"(?![a-z])"), one)
+    for verb, particle, one in (
+        (r"check(?:s|ed|ing)?", "out", "checkout"),
+        (r"(?:sign|log)(?:s|ed|ged|ing|ging)?", "(?:in|on)", "login"),
+        (r"(?:sign|log)(?:s|ed|ged|ing|ging)?", "(?:out|off)", "logout"),
+        (r"sign(?:s|ed|ing)?", "up", "register"),
+    )
+]
+
 
 def stem(word: str) -> str:
     """Very light English stemming: plurals only."""
@@ -155,11 +194,14 @@ class Lexicon:
 
     def keywords(self, text: str) -> Set[str]:
         folded = self.expand(fold(split_camel(text)))
+        for pattern, one in _TWO_WORDS:
+            folded = pattern.sub(one, folded)
         out: Set[str] = set()
         for word in _WORD_RE.findall(folded):
             if len(word) < 2 or word in STOPWORDS:
                 continue
             word = stem(word)
+            word = _CANONICAL.get(word, word)
             if word not in STOPWORDS:
                 out.add(word)
         return out
