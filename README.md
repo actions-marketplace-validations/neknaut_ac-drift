@@ -67,6 +67,10 @@ ac-drift story-old.md story-new.md --repo .
 # an AC file tracked in git: compare the base branch with your working tree
 ac-drift --ac docs/stories/checkout.md --base origin/main
 
+# a GitHub issue: compare its body with the version before the last edit
+ac-drift --issue acme/shop#42
+ac-drift --issue https://github.com/acme/shop/issues/42 --issue-old 2026-12-01
+
 # Markdown for a PR comment, JSON for tools and agents
 ac-drift --ac docs/checkout.md --base origin/main --format md
 ac-drift old.md new.md --format json
@@ -79,6 +83,9 @@ ac-drift --ac docs/checkout.md --base origin/main --fail-on medium
 |---|---|
 | `--repo DIR` | where to look for tests (default `.`) |
 | `--ac FILE --base REF [--head REF]` | read the old (and optionally new) version from git |
+| `--issue OWNER/REPO#N` | read a GitHub issue or PR body and its edit history (uses `GITHUB_TOKEN` or `gh`) |
+| `--issue-old previous\|first\|DATE` | which earlier version of the issue to compare with (default `previous`) |
+| `--section HEADING` | only read the part under this heading |
 | `--format text\|md\|json` | output format |
 | `--min-confidence low\|medium\|high` | hide weaker findings (default `medium`) |
 | `--fail-on never\|low\|medium\|high` | exit 1 when a finding reaches this level |
@@ -89,7 +96,8 @@ ac-drift --ac docs/checkout.md --base origin/main --fail-on medium
 
 Anything readable works: bullets, numbered lists, `AC1:` lines, `## AC1` headings, or
 Gherkin `Scenario:` blocks. When criteria have IDs, old and new are paired by ID;
-otherwise by wording.
+otherwise by wording. If the document has an "Acceptance criteria" heading (or
+"Tiêu chí chấp nhận"), only that part is read, so the rest of an issue can change freely.
 
 ## What it catches
 
@@ -125,6 +133,30 @@ because a session timeout changed from 30 to 15 minutes.
 
 ## GitHub Action
 
+### Comment when someone edits the criteria in an issue
+
+Most teams keep acceptance criteria in issues, not in the repo. With this workflow, editing
+an issue's "Acceptance criteria" section gets a comment listing the tests that may now be
+wrong. Edits elsewhere in the issue are ignored, and the comment is updated, not repeated.
+
+```yaml
+# .github/workflows/ac-drift.yml
+on:
+  issues:
+    types: [edited]
+permissions:
+  contents: read
+  issues: write
+jobs:
+  ac-drift:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: neknaut/ac-drift@main
+```
+
+### Check criteria files in a pull request
+
 ```yaml
 on: pull_request
 jobs:
@@ -140,7 +172,8 @@ jobs:
           fail-on: high
 ```
 
-The report goes to the job summary.
+The report goes to the job summary (and to a PR comment with `comment: true`). Outputs
+`findings`, `high` and `untested` can drive later steps.
 
 ## Claude Code skill
 

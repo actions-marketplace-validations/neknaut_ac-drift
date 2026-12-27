@@ -88,8 +88,8 @@ def _code(text: str) -> str:
     return f"`` {text} ``" if "`" in text else f"`{text}`"
 
 
-def render_markdown(res: Result) -> str:
-    out = ["## ac-drift", "", headline(res).replace("ac-drift: ", "")]
+def render_markdown(res: Result, title: str = "ac-drift") -> str:
+    out = [f"## {title}", "", headline(res).replace("ac-drift: ", "")]
     for ch in res.changes:
         out += ["", f"### {ch.label} · {ch.status}"]
         if ch.old:
