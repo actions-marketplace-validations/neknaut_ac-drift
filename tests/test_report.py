@@ -35,6 +35,13 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(len(res.findings()), 1)
         self.assertFalse(res.changes[0].earlier)
 
+    def test_history_without_stale_tests_is_silent(self):
+        self.write("def test_other():\n    assert other() == 1\n")
+        res = analyze_history(["- Order free shipping from 300,000.", "- Order free shipping from 500,000."],
+                              "- Order free shipping from 200,000.", self.root)
+        self.assertEqual([c.earlier for c in res.changes], [False])
+        self.assertEqual(res.changes[0].untested, ["200,000"])
+
 
 if __name__ == "__main__":
     unittest.main()

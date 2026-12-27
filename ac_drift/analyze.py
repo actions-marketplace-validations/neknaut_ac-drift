@@ -384,7 +384,6 @@ def analyze_history(old_texts: Sequence[str], new_text: str, root: str = ".", *,
 
     floor = CONFIDENCE[min_confidence]
     seen_hits: Set[Tuple[str, str, int, str, str]] = set()
-    seen_untested: Set[str] = set()
     report: List[Change] = []
     for index, changes in enumerate(versions):
         for ch in changes:
@@ -397,12 +396,11 @@ def analyze_history(old_texts: Sequence[str], new_text: str, root: str = ".", *,
             if index:
                 ch.earlier = True
                 ch.findings = [f for f in ch.findings if not _hit_keys(f) <= seen_hits]
-                ch.untested = [u for u in ch.untested if u not in seen_untested]
-                if not (ch.findings or ch.untested):
+                ch.untested = []  # listed for the latest edit only; long histories get noisy
+                if not ch.findings:
                     continue
             report.append(ch)
         for ch in changes:
-            seen_untested.update(ch.untested)
             for f in ch.findings:
                 seen_hits |= _hit_keys(f)
 

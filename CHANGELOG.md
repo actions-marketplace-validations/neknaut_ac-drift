@@ -6,6 +6,11 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Earlier edits of an issue are listed only when a test still checks the old version. Before,
+  an issue with a long history filled the report with untested values.
+
 ## [0.3.0] - 2026-12-27
 
 ### Changed
