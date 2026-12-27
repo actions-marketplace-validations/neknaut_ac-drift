@@ -188,6 +188,13 @@ for what text matching cannot see, such as values computed from constants and fi
 
 Or copy [`skills/ac-drift`](skills/ac-drift) into `.claude/skills/`.
 
+## Documentation
+
+- [Writing criteria ac-drift can follow](docs/writing-criteria.md)
+- [How it works](docs/how-it-works.md), including how confidence is scored
+- [Command line reference](docs/cli.md)
+- [GitHub Action reference](docs/github-action.md)
+
 ## Limits
 
 - It matches literals and words. It does not run or understand your code: a test that

@@ -1,0 +1,55 @@
+# Writing criteria ac-drift can follow
+
+ac-drift reads ordinary prose. You do not need a special syntax, but a few habits make
+changes much easier to trace.
+
+## Formats it understands
+
+Each of these becomes one criterion:
+
+```markdown
+- Orders from 500,000đ get free shipping.          bullet
+1. Guests can check out.                            numbered item
+AC3: The coupon "FREESHIP" waives the fee.          a line starting with an ID
+## AC4 Refunds within 7 days                        a heading with an ID
+Scenario: free shipping over the threshold          a Gherkin scenario, with its steps
+```
+
+Nested bullets, Gherkin steps, `Examples:` tables and wrapped lines are folded into the
+criterion above them. If a document has none of these shapes, every non-empty line is a
+criterion.
+
+Recognised ID prefixes: `AC`, `SC`, `REQ`, `R`, `US`, `TC`, followed by a number
+(`AC1`, `AC-2`, `REQ 3.1`, `[AC4]`, `**AC5:**`).
+
+## Use IDs
+
+With IDs, the old and new versions of a criterion are paired by ID, however much the
+wording changes. Without IDs they are paired by similar wording, and a full rewrite shows
+up as one criterion removed and another added. Both are reported, but the pairing gives a
+cleaner diff and a suggested replacement value.
+
+## Keep criteria in their own section
+
+In an issue or story that also has context, notes and designs, put the criteria under a
+heading such as `## Acceptance criteria` (or `Tiêu chí chấp nhận`, `Definition of done`,
+or a bold line like `**Acceptance criteria**`). ac-drift then reads only that section,
+so editing the context does not trigger anything. `--section` picks a different heading.
+
+## Write the values tests will use
+
+Matching works best on what tests actually contain:
+
+- **Numbers** in any common notation: `500,000`, `500.000`, `500k`, `2 triệu`, `30%`,
+  `30 minutes`, `500ms`. Tests may write them differently (`500_000`, `0.3`, `1800`).
+- **Exact strings** in quotes or backticks: coupon codes, error messages, status names.
+- **Distinctive words**: `guest`, `refund`, `VIP` rather than `user`, `works`, `correctly`.
+
+"The discount should be reasonable" gives nothing to match; "VIP members get 30% off"
+gives a value, a percentage form and a keyword.
+
+## Other languages
+
+Numbers and quoted strings work in any language. For words, a built-in glossary maps
+common Vietnamese domain terms to the English used in code. Add your own with a
+[glossary file](cli.md#glossary).

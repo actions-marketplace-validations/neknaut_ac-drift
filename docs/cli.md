@@ -1,0 +1,69 @@
+# Command line
+
+```text
+ac-drift OLD NEW [options]
+ac-drift --ac FILE [--base REF] [--head REF] [options]
+ac-drift --issue OWNER/REPO#N [--issue-old WHICH] [options]
+```
+
+## Where the criteria come from
+
+| Option | |
+|---|---|
+| `OLD NEW` | two files |
+| `--ac FILE` | a file tracked in git; the old version comes from `--base` (default `HEAD`), the new one from the working tree or `--head REF` |
+| `--issue REF` | a GitHub issue or pull request (`owner/repo#42` or its URL) and its edit history |
+| `--issue-old WHICH` | `previous` (default: the version before the last edit), `first`, or a date such as `2026-12-01` |
+| `--section HEADING` | read only the part under this heading; by default an "Acceptance criteria" heading is used when present |
+
+`--issue` needs a token: `GITHUB_TOKEN` or `GH_TOKEN`, or a signed-in GitHub CLI
+(`gh auth login`). For GitHub Enterprise set `GITHUB_API_URL`.
+
+A file that did not exist at `--base` counts as empty, so every criterion is *added*.
+
+## What to scan
+
+| Option | |
+|---|---|
+| `--repo DIR`, `-C DIR` | where to look for tests (default `.`); a single file also works |
+| `--include GLOB` | treat matching files as tests, instead of the built-in detection (repeatable) |
+| `--exclude GLOB` | skip matching files (repeatable) |
+
+Folders such as `node_modules`, `venv`, `dist`, `build`, `target`, `vendor` and hidden
+folders are always skipped.
+
+## Glossary
+
+`--glossary FILE.json` adds word mappings on top of the built-in Vietnamese ones. Keys
+are phrases as they appear in your criteria (accents are ignored), values are the words
+your code uses:
+
+```json
+{
+  "hội viên": "member membership",
+  "phí ship": "shipping fee",
+  "kho": "warehouse stock"
+}
+```
+
+## Output
+
+| Option | |
+|---|---|
+| `--format text` | for the terminal (default) |
+| `--format md` | Markdown, for PR comments and job summaries |
+| `--format json` | for scripts and agents |
+| `--min-confidence low\|medium\|high` | hide weaker findings (default `medium`) |
+
+The JSON has a `summary` (counts) and a `criteria` list. Each criterion has `id`,
+`status`, `old`, `new`, `removed`, `added`, `untested` and `findings`; each finding has
+`path`, `test`, `line`, `end`, `score`, `confidence`, `context` (shared words) and `hits`
+(`line`, `kind`, `code`, `matches`, `suggest`).
+
+## Exit codes
+
+| Code | |
+|---|---|
+| 0 | done (findings do not change this unless `--fail-on` is set) |
+| 1 | a finding at or above `--fail-on` |
+| 2 | usage error, missing file, or GitHub/git failure |
