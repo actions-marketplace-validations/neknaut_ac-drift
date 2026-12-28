@@ -19,6 +19,9 @@ All notable changes are listed here. The format follows
 ### Fixed
 
 - A suggested price keeps its decimals: `Decimal("50.00")` becomes `35.00`, not `35.0`.
+- A release published on github.com gets its files and moves the `v0` tag. Before, the
+  release workflow stopped because the release already existed, so `uses: neknaut/ac-drift@v0`
+  stayed on 0.4.1.
 
 ## [0.4.2] - 2026-12-28
 
