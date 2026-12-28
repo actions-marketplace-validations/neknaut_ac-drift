@@ -16,16 +16,16 @@ $ ac-drift ac/v1.md ac/v2.md --repo .
 ac-drift: 3 changed, 1 added · 4 tests to review (2 high, 2 medium) · scanned 1 file, 5 tests
 
 AC1  changed
-  - Orders from 500,000đ get free shipping.
-  + Orders from 300,000đ get free shipping.
-  diff: 500,000 → 300,000
+  - Orders from $50 get free shipping.
+  + Orders from $35 get free shipping.
+  diff: 50 → 35
   HIGH    tests/test_shipping.py:9  test_free_shipping_at_threshold
-             10 | assert shipping_fee(500_000) == 0
-                | 500_000 → 300_000
+             10 | assert shipping_fee(50) == 0
+                | 50 → 35
   MEDIUM  tests/test_shipping.py:13  test_fee_just_below_threshold
-             14 | assert shipping_fee(499_999) == 30_000
-                | boundary of 500,000; 499_999 → 299_999
-  untested: 300,000 (no test uses this yet)
+             14 | assert shipping_fee(49) == 5
+                | boundary of 50; 49 → 34
+  untested: 35 (no test uses this yet)
 
 AC3  changed
   - Guest users can check out without an account.
@@ -39,7 +39,7 @@ AC4  changed
   + The coupon code "SHIPFREE" waives the fee for any order.
   diff: "FREESHIP" → "SHIPFREE"
   HIGH    tests/test_shipping.py:25  test_coupon_waives_fee
-             26 | assert shipping_fee(50_000, coupon="FREESHIP") == 0
+             26 | assert shipping_fee(20, coupon="FREESHIP") == 0
                 | "FREESHIP" → "SHIPFREE"
   untested: "SHIPFREE" (no test uses this yet)
 
@@ -97,31 +97,31 @@ ac-drift --ac docs/checkout.md --base origin/main --fail-on medium
 | `--min-confidence low\|medium\|high` | hide weaker findings (default `medium`) |
 | `--fail-on never\|low\|medium\|high` | exit 1 when a finding reaches this level |
 | `--include GLOB` / `--exclude GLOB` | override which files count as tests |
-| `--glossary FILE.json` | extra word mappings, e.g. `{"hội viên": "member"}` |
+| `--glossary FILE.json` | extra word mappings, e.g. `{"subscriber": "member"}` |
 
 ### Writing criteria
 
 Anything readable works: bullets, numbered lists, `AC1:` lines, `## AC1` headings, tables,
 paragraphs, or Gherkin `Scenario:` blocks. Old and new are paired by ID and wording, so
 inserting a criterion and renumbering the rest is fine. If the document has an "Acceptance criteria" heading (or
-"Tiêu chí chấp nhận"), only that part is read, so the rest of an issue can change freely.
+"Definition of done"), only that part is read, so the rest of an issue can change freely.
 
 ## What it catches
 
 | The AC says | The test has | Found as |
 |---|---|---|
-| `500,000đ`, `500.000đ`, `500k`, `0.5 triệu` | `500_000`, `500000`, `5e5` | value |
+| `$1,500`, `$1,500.00`, `$1.5k`, `1,500 USD` | `1_500`, `1500`, `1.5e3` | value |
 | `30%` | `0.3` | value |
 | `30 minutes` | `1800` (seconds) or `1800000` (ms) | value |
-| `from 500,000đ` | `499_999`, `500_001` | boundary |
+| `from $1,500` | `1_499`, `1_501` | boundary |
 | `"FREESHIP"` | `coupon="FREESHIP"` | string |
 | `Guest users can …` (removed) | `test_guest_checkout_allowed` | word |
 | `30 minutes` → `30 seconds` | `1800` → suggests `30` | value |
 | `can …` → `cannot …`, `at least 18` → `over 18` | tests on the same subject | meaning |
-| `500,000đ` | `FREE_FROM = 500_000`, used in the test or imported from a test helper | value |
+| `$1,500` | `FREE_FROM = 1_500`, used in the test or imported from a test helper | value |
 | `Guests can check out` | `test_anonymous_purchase` | word |
 | a condition added: `… on their first order` | tests of the old, wider rule | meaning |
-| numbers in messages | `'Free shipping over 500k'` → suggests `300k` | value |
+| numbers in messages | `'Free shipping over $1.5k'` → suggests `$1k` | value |
 
 It reads tests in Python, JavaScript/TypeScript, Go, Java, Kotlin, C#, Ruby, PHP, Rust,
 Swift, Scala, Dart and Gherkin `.feature` files, and splits them into individual tests,
@@ -129,11 +129,10 @@ so each finding points at one test, not one file.
 
 ### Criteria in another language
 
-Numbers and quoted strings mean the same thing in any language, and a built-in glossary
-maps common Vietnamese domain words to the English names used in code (`đơn hàng` → order,
-`miễn phí vận chuyển` → free shipping, `khách` → guest …). The Vietnamese criteria in
-[`examples/shipping/ac/v1.vi.md`](examples/shipping/ac/v1.vi.md) produce the same findings
-as the English ones. Add your own terms with `--glossary`.
+Numbers and quoted strings mean the same thing in any language, so criteria written in
+another language still match the literals in your tests. To match words too, map the
+terms your criteria use to the names in your code with `--glossary`
+(`{"purchase order": "order", "shopper": "customer"}`).
 
 ### How confidence works
 

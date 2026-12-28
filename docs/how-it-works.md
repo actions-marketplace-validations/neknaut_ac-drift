@@ -15,7 +15,7 @@ is *unchanged*, *changed*, *removed* (old only) or *added* (new only).
 For every changed or removed criterion it records what disappeared:
 
 - **numbers**: values in the old text that are not in the new one, with the forms code
-  may use (`30%` → `30`, `0.3`; `30 minutes` → `30`, `1800`, `1800000`; `500k` → `500000`);
+  may use (`30%` → `30`, `0.3`; `30 minutes` → `30`, `1800`, `1800000`; `$1.5k` → `1500`);
 - **strings**: quoted text that is gone;
 - **words**: keywords (synonyms such as guest/anonymous/visitor or checkout/purchase count as
   one word) that are gone from the whole new document (a word that moved to
@@ -23,7 +23,7 @@ For every changed or removed criterion it records what disappeared:
 
 Times are compared as times: "60 minutes" → "1 hour" is no change, "30 minutes" → "30 seconds"
 is. When only the numbers differ, or the same number of values were removed and added, they are
-paired in order, which is how a finding can suggest `500_000 → 300_000`.
+paired in order, which is how a finding can suggest `50 → 35`.
 
 Some rules change without losing a value. ac-drift also notes:
 
@@ -45,12 +45,12 @@ Go `func Test*`, methods annotated with `@Test`, `[Fact]`, `#[test]` and similar
 Lines outside any test form one extra unit, "(module level)", for shared constants and
 fixtures.
 
-For every line it extracts numeric literals (`500_000`, `5e5`, `500L`), string literals,
-and numbers written inside strings (`'Free shipping over 500k'`). A line is *strong* when
+For every line it extracts numeric literals (`1_500`, `1.5e3`, `1500L`), string literals,
+and numbers written inside strings (`'Free shipping over $1.5k'`). A line is *strong* when
 it is an assertion (`assert`, `expect`, `toBe`, `assertEquals`, `t.Errorf` …) or test data
 (decorators, annotations, Gherkin `Then` steps and tables).
 
-Constants are followed: if a test uses `FREE_FROM` and the file says `FREE_FROM = 500_000`
+Constants are followed: if a test uses `FREE_FROM` and the file says `FREE_FROM = 1_500`
 (also as a class field, `self.x` in a setup method, RSpec `let`, or a table of test data), the
 value counts at the line that uses it. Upper-case constants are also followed into another test
 file, such as `tests/constants.py`, when the test file imports them. Constants imported from

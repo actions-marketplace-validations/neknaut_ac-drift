@@ -35,7 +35,7 @@ class CliTests(unittest.TestCase):
         _, out = run(V1, V2, "--repo", DEMO, "-f", "json")
         data = json.loads(out)
         self.assertEqual(data["summary"]["high"], 2)
-        self.assertEqual(data["criteria"][0]["findings"][0]["hits"][0]["suggest"], "500_000 → 300_000")
+        self.assertEqual(data["criteria"][0]["findings"][0]["hits"][0]["suggest"], "50 → 35")
 
     def test_min_confidence_filter(self):
         _, out = run(V1, V2, "--repo", DEMO, "--min-confidence", "high", "-f", "json")

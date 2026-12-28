@@ -8,13 +8,13 @@ changes much easier to trace.
 Each of these becomes one criterion:
 
 ```markdown
-- Orders from 500,000đ get free shipping.          bullet
+- Orders from $50 get free shipping.               bullet
 1. Guests can check out.                            numbered item
 AC3: The coupon "FREESHIP" waives the fee.          a line starting with an ID
 ## AC4 Refunds within 7 days                        a heading with an ID
 Scenario: free shipping over the threshold          a Gherkin scenario, with its steps
-| from 500,000 | free |                             a table row, read with its column titles
-### Free shipping over 500,000                      a heading that contains a number
+| from $50 | free |                                 a table row, read with its column titles
+### Free shipping over $50                          a heading that contains a number
 ```
 
 Nested bullets, Gherkin steps, `Examples:` tables and wrapped lines are folded into the
@@ -36,7 +36,7 @@ cleaner diff and a suggested replacement value.
 ## Keep criteria in their own section
 
 In an issue or story that also has context, notes and designs, put the criteria under a
-heading such as `## Acceptance criteria` (or `Tiêu chí chấp nhận`, `Definition of done`,
+heading such as `## Acceptance criteria` (or `Acceptance`, `ACs`, `Definition of done`,
 or a bold line like `**Acceptance criteria**`). ac-drift then reads only that section,
 so editing the context does not trigger anything. `--section` picks a different heading.
 
@@ -44,8 +44,8 @@ so editing the context does not trigger anything. `--section` picks a different 
 
 Matching works best on what tests actually contain:
 
-- **Numbers** in any common notation: `500,000`, `500.000`, `500k`, `2 triệu`, `30%`,
-  `30 minutes`, `500ms`. Tests may write them differently (`500_000`, `0.3`, `1800`).
+- **Numbers** in any common notation: `$1,500`, `$1,500.00`, `$1.5k`, `1,500 USD`, `2 million`,
+  `30%`, `30 minutes`, `500ms`. Tests may write them differently (`1_500`, `0.3`, `1800`).
 - **Exact strings** in quotes or backticks: coupon codes, error messages, status names.
 - **Distinctive words**: `guest`, `refund`, `VIP` rather than `user`, `works`, `correctly`.
 
@@ -54,6 +54,5 @@ gives a value, a percentage form and a keyword.
 
 ## Other languages
 
-Numbers and quoted strings work in any language. For words, a built-in glossary maps
-common Vietnamese domain terms to the English used in code. Add your own with a
-[glossary file](cli.md#glossary).
+Numbers and quoted strings work in any language. For words, map the terms your criteria
+use to the names in your code with a [glossary file](cli.md#glossary).
