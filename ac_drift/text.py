@@ -44,7 +44,10 @@ via get gets got given test tests testing assert asserts expect expects true fal
 none null nil self def return returns const let var function func fn import await
 async void public private static class end least most more less same other another
 just very too case cases after before scenario feature example examples step steps like still
+zero one two three four five six seven eight nine eleven twelve thirteen fourteen fifteen
+sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred
 """
+# Number words are read as numbers. "ten" stays a word: folded Vietnamese "tên" is "name".
 
 # Vietnamese function words, already folded (no diacritics).
 _VI_STOP = """
@@ -215,6 +218,7 @@ _SCALE = {
     "k": 1e3, "nghin": 1e3, "ngan": 1e3, "thousand": 1e3,
     "m": 1e6, "tr": 1e6, "trieu": 1e6, "million": 1e6, "mil": 1e6,
     "ty": 1e9, "bn": 1e9, "billion": 1e9,
+    "hundred": 1e2,
 }
 _TIME = {
     "ms": 0.001, "millisecond": 0.001,
@@ -223,8 +227,27 @@ _TIME = {
     "h": 3600, "hr": 3600, "hour": 3600, "gio": 3600,
     "day": 86400, "ngay": 86400,
     "week": 604800, "tuan": 604800,
+    "month": 2592000,  # 30 days
+    "year": 31536000,  # 365 days
 }
-_CURRENCY = {"d", "vnd", "dong", "usd", "eur", "dollar"}
+_TIME_STEPS = (60, 3600, 86400)  # code may count a longer time in minutes, hours or days
+_CURRENCY = {"d", "vnd", "dong", "usd", "eur", "gbp", "dollar", "euro"}
+_HAS_CENTS = {"$", "€", "£", "usd", "eur", "gbp", "dollar", "euro"}  # code often keeps these in cents
+
+_UNITS_EN = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+             "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen",
+             "nineteen"]
+_TENS_EN = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
+_WORD_VALUE = {w: i for i, w in enumerate(_UNITS_EN)}
+_WORD_VALUE.update({w: 20 + 10 * i for i, w in enumerate(_TENS_EN)})
+_WORD_NUM_RE = re.compile(
+    r"(?<![\w-])(?P<w>(?:" + "|".join(_TENS_EN) + r")(?:[- ](?:" + "|".join(_UNITS_EN[1:10]) + r"))?"
+    r"|" + "|".join(_UNITS_EN) + r")(?![\w-])"
+    r"(?:\s(?P<u>[a-z]+))?"
+)
+# "no one", "one of", "the one": a pronoun, not a count.
+_PRONOUN_BEFORE_RE = re.compile(r"\b(?:no|any|every|each|the|this|that|which|some)\s+$")
+_PRONOUN_AFTER_RE = re.compile(r"\s+(?:of|another|by)\b")
 
 _NUM_RE = re.compile(
     r"(?<![\w.,])"
@@ -316,7 +339,7 @@ def _unit_key(unit: str) -> str:
     return ""
 
 
-def _make_num(raw: str, base: float, unit: str, suffix: str = "") -> Num:
+def _make_num(raw: str, base: float, unit: str, suffix: str = "", cents: bool = False) -> Num:
     alts: Dict[float, Tuple[float, float]] = {}
 
     def add(value: float, factor: float) -> None:
@@ -338,16 +361,55 @@ def _make_num(raw: str, base: float, unit: str, suffix: str = "") -> Num:
         add(base, 1.0)
         add(base * secs, secs)
         add(base * secs * 1000, secs * 1000)
+        for step in _TIME_STEPS:
+            if secs > step:
+                add(base * secs / step, secs / step)
     else:
         value = base
         add(base, 1.0)
         unit = ""
+    if cents:  # $50 is often 5000 in code
+        add(value * 100, 100.0)
     return Num(raw=raw, value=value, unit=unit, alts=tuple(alts.values()), scale=scale,
                suffix=suffix if (unit == "%" or unit in _SCALE) else "")
 
 
-def _find_numbers(folded: str) -> Iterator[Tuple[int, int, Num]]:
-    """(start, end, number) including the unit when it is one we know."""
+def _find_numbers(folded: str, text: str = "") -> Iterator[Tuple[int, int, Num]]:
+    """(start, end, number) including the unit when it is one we know, in order."""
+    found = sorted([*_digit_numbers(folded), *_word_numbers(folded, text)], key=lambda x: x[0])
+    last = -1
+    for start, end, num in found:
+        if start >= last:
+            yield start, end, num
+            last = end
+
+
+def _cents(folded: str, start: int, unit: str) -> bool:
+    return unit in _HAS_CENTS or folded[max(0, start - 1):start] in _HAS_CENTS
+
+
+def _word_numbers(folded: str, text: str) -> Iterator[Tuple[int, int, Num]]:
+    """English number words: 'eight characters', 'two weeks', 'twenty-five dollars'."""
+    if not text or len(text) != len(folded):
+        return
+    for m in _WORD_NUM_RE.finditer(folded):
+        s, e = m.span("w")
+        if text[s:e].lower() != folded[s:e]:
+            continue  # the folded form of another word, such as Vietnamese "tên"
+        if m.group("w") == "one" and (_PRONOUN_BEFORE_RE.search(folded[max(0, s - 12):s])
+                                      or _PRONOUN_AFTER_RE.match(folded, e)):
+            continue
+        parts = re.split(r"[- ]", m.group("w"))
+        base = float(sum(_WORD_VALUE[p] for p in parts))
+        word = m.group("u") or ""
+        unit = _unit_key(word)
+        if unit in ("m", "s", "h", "d", "k", "tr", "ty", "bn", "mil"):
+            unit = ""  # only spelled-out units after a spelled-out number
+        end = m.end() if unit else e
+        yield s, end, _make_num(format_num(base), base, unit, folded[e:end], _cents(folded, s, unit))
+
+
+def _digit_numbers(folded: str) -> Iterator[Tuple[int, int, Num]]:
     for m in _NUM_RE.finditer(folded):
         n, sep, dec = m.group("n"), m.group("sep"), m.group("dec")
         if dec:
@@ -362,19 +424,20 @@ def _find_numbers(folded: str) -> Iterator[Tuple[int, int, Num]]:
         unit = _unit_key(word)
         if unit == "m" and m.start("u") > m.end("n"):
             unit = ""  # "5m" is five million, "100 m" is a distance
-        yield m.start(), m.end() if unit else m.end("n"), _make_num(n, base, unit, word)
+        end = m.end() if unit else m.end("n")
+        yield m.start(), end, _make_num(n, base, unit, folded[m.end("n"):end], _cents(folded, m.start(), unit))
 
 
 def parse_numbers(text: str) -> List[Num]:
-    """Numbers in prose: '500.000đ', '500,000', '500k', '2 triệu', '30%', '30 phút'."""
-    return [n for _, _, n in _find_numbers(fold(text))]
+    """Numbers in prose: '$1,500.00', '500k', '2 million', '30%', 'two weeks', '500.000đ'."""
+    return [n for _, _, n in _find_numbers(fold(text), text)]
 
 
 def without_numbers(text: str) -> str:
     """The sentence with every number (and unit) replaced by '#'."""
     folded = fold(text)
     out, last = [], 0
-    for start, end, _ in _find_numbers(folded):
+    for start, end, _ in _find_numbers(folded, text):
         out.append(folded[last:start] + "#")
         last = end
     return " ".join(("".join(out) + folded[last:]).split())
@@ -400,6 +463,10 @@ def format_like(raw: str, value: float) -> str:
     if both:  # 1,500.50 or 1.500,50
         text = f"{value:,.{len(both.group(2))}f}"
         return text if both.group(1) == "," else text.translate(str.maketrans(",.", ".,"))
+    fixed = re.fullmatch(r"-?\d+([.,])(\d{1,2})", raw)
+    if fixed and is_int(value * 10 ** len(fixed.group(2))):  # 9.99 -> 7.50, 50.00 -> 35.00
+        text = f"{value:.{len(fixed.group(2))}f}"
+        return text.replace(".", ",") if fixed.group(1) == "," else text
     if is_int(value):
         iv = int(round(value))
         digits = str(abs(iv))

@@ -6,6 +6,22 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Dollar, euro and pound amounts also match their value in cents: `$50` finds `5000`.
+- Numbers written as words, up to ninety-nine: "at least eight characters", "two weeks",
+  "twenty-five dollars". "One" as a pronoun ("no one", "one of") is not a number.
+- Months and years as units, and long times in shorter units: "2 weeks" finds `days=14`,
+  "2 years" finds `730`.
+
+### Fixed
+
+- A suggested price keeps its decimals: `Decimal("50.00")` becomes `35.00`, not `35.0`.
+
+### Changed
+
+- The release workflow finishes a release made on github.com, and can be run by hand with a tag.
+
 ## [0.4.2] - 2026-12-28
 
 ### Changed

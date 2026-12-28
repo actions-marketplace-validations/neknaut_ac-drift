@@ -45,7 +45,8 @@ so editing the context does not trigger anything. `--section` picks a different 
 Matching works best on what tests actually contain:
 
 - **Numbers** in any common notation: `$1,500`, `$1,500.00`, `$1.5k`, `1,500 USD`, `2 million`,
-  `30%`, `30 minutes`, `500ms`. Tests may write them differently (`1_500`, `0.3`, `1800`).
+  `30%`, `30 minutes`, `500ms`, and in words up to ninety-nine (`eight`, `two weeks`).
+  Tests may write them differently (`1_500`, `150000` cents, `0.3`, `1800`, `days=14`).
 - **Exact strings** in quotes or backticks: coupon codes, error messages, status names.
 - **Distinctive words**: `guest`, `refund`, `VIP` rather than `user`, `works`, `correctly`.
 

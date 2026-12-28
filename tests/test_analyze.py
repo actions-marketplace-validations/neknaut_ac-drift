@@ -77,6 +77,30 @@ class ScenarioTests(unittest.TestCase):
         f = res.changes[0].findings[0]
         self.assertEqual((f.confidence, f.hits[0].suggest), ("high", "500.000 → 300.000"))
 
+    def test_dollars_kept_in_cents(self):
+        res = run_on(
+            {"test_shipping.py": "def test_free_shipping():\n    assert shipping_fee(5000) == 0\n"},
+            "- Orders over $50 get free shipping.", "- Orders over $35 get free shipping.",
+        )
+        f = res.changes[0].findings[0]
+        self.assertEqual((f.confidence, f.hits[0].suggest), ("high", "5000 → 3500"))
+
+    def test_price_keeps_its_cents(self):
+        res = run_on(
+            {"test_shipping.py": "def test_free_shipping():\n    assert shipping_fee(Decimal('50.00')) == 0\n"},
+            "- Orders over $50 get free shipping.", "- Orders over $35 get free shipping.",
+        )
+        self.assertEqual(res.changes[0].findings[0].hits[0].suggest, "50.00 → 35.00")
+
+    def test_spelled_out_time(self):
+        res = run_on(
+            {"test_session.py": "def test_session_expiry():\n    assert SESSION_TTL == timedelta(days=14)\n"},
+            "- Sessions expire after two weeks.", "- Sessions expire after one week.",
+        )
+        f = res.changes[0].findings[0]
+        self.assertEqual(f.hits[0].suggest, "14 → 7")
+        self.assertEqual(res.changes[0].removed_words, [])
+
     def test_unrelated_small_numbers_are_hidden(self):
         res = run_on(
             {"test_x.py": "def test_pagination():\n    assert len(page(1)) == 3\n"},
