@@ -15,7 +15,8 @@ is *unchanged*, *changed*, *removed* (old only) or *added* (new only).
 For every changed or removed criterion it records what disappeared:
 
 - **numbers**: values in the old text that are not in the new one, with the forms code
-  may use (`30%` → `30`, `0.3`; `30 minutes` → `30`, `1800`, `1800000`; `$1.5k` → `1500`);
+  may use (`30%` → `30`, `0.3`; `30 minutes` → `30`, `1800`, `1800000`; `2 weeks` → `14` days; `$1.5k` → `1500` and
+  `150000` cents; `eight` → `8`);
 - **strings**: quoted text that is gone;
 - **words**: keywords (synonyms such as guest/anonymous/visitor or checkout/purchase count as
   one word) that are gone from the whole new document (a word that moved to

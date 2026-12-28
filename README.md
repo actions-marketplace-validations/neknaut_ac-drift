@@ -111,6 +111,9 @@ inserting a criterion and renumbering the rest is fine. If the document has an "
 | The AC says | The test has | Found as |
 |---|---|---|
 | `$1,500`, `$1,500.00`, `$1.5k`, `1,500 USD` | `1_500`, `1500`, `1.5e3` | value |
+| `$50` | `5000` (cents) | value |
+| `at least eight characters`, `two weeks` | `8`, `timedelta(days=14)` | value |
+| `2 years` | `730` (days) | value |
 | `30%` | `0.3` | value |
 | `30 minutes` | `1800` (seconds) or `1800000` (ms) | value |
 | `from $1,500` | `1_499`, `1_501` | boundary |
@@ -122,6 +125,7 @@ inserting a criterion and renumbering the rest is fine. If the document has an "
 | `Guests can check out` | `test_anonymous_purchase` | word |
 | a condition added: `… on their first order` | tests of the old, wider rule | meaning |
 | numbers in messages | `'Free shipping over $1.5k'` → suggests `$1k` | value |
+| `$50` → `$35` | `Decimal("50.00")` → suggests `35.00` | value |
 
 It reads tests in Python, JavaScript/TypeScript, Go, Java, Kotlin, C#, Ruby, PHP, Rust,
 Swift, Scala, Dart and Gherkin `.feature` files, and splits them into individual tests,

@@ -51,6 +51,32 @@ class NumberTests(unittest.TestCase):
     def test_ids_and_versions_are_not_numbers(self):
         self.assertEqual(values("AC1: v2 works"), [])
 
+    def test_money_can_be_in_cents(self):
+        self.assertEqual(alts("$50"), [50, 5000])
+        self.assertEqual(alts("50 USD"), [50, 5000])
+        self.assertEqual(alts("$1.5k"), [1.5, 1500, 150000])
+        self.assertEqual(alts("50 items"), [50])
+        self.assertEqual(alts("500.000đ"), [500000])
+
+    def test_number_words(self):
+        self.assertEqual(values("at least eight characters, twenty-five dollars, Ten items"), [8, 25, 10])
+        self.assertEqual(values("five thousand and two hundred"), [5000, 200])
+        self.assertEqual(alts("twenty-five dollars"), [25, 2500])
+
+    def test_one_as_a_pronoun_is_not_a_number(self):
+        self.assertEqual(values("no one can, one of the users, each one"), [])
+        self.assertEqual(values("only one coupon"), [1])
+
+    def test_folded_words_are_not_number_words(self):
+        self.assertEqual(values("Tên đơn hàng"), [])
+
+    def test_long_times_in_shorter_units(self):
+        self.assertIn(14, alts("two weeks"))
+        self.assertIn(730, alts("2 years"))
+        self.assertIn(30, alts("1 month"))
+        self.assertIn(48, alts("2 days"))
+        self.assertIn(120, alts("2 hours"))
+
     def test_label(self):
         self.assertEqual(parse_numbers("30%")[0].label, "30%")
         self.assertEqual(parse_numbers("500.000đ")[0].label, "500,000")
@@ -69,6 +95,13 @@ class FormatLikeTests(unittest.TestCase):
     def test_grouped_decimals(self):
         self.assertEqual(format_like("1,500.50", 1200), "1,200.00")
         self.assertEqual(format_like("1.500,50", 1200.5), "1.200,50")
+
+    def test_keeps_cents(self):
+        self.assertEqual(format_like("50.00", 35), "35.00")
+        self.assertEqual(format_like("9.99", 7.5), "7.50")
+        self.assertEqual(format_like("1,5", 2.5), "2,5")
+        self.assertEqual(format_like("0.0825", 0.075), "0.075")
+        self.assertEqual(format_like("0.30", 0.125), "0.125")
 
 
 class MeaningTests(unittest.TestCase):

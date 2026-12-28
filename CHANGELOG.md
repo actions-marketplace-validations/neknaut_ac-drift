@@ -6,6 +6,20 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-28
+
+### Added
+
+- Dollar, euro and pound amounts also match their value in cents: `$50` finds `5000`.
+- Numbers written as words, up to ninety-nine: "at least eight characters", "two weeks",
+  "twenty-five dollars". "One" as a pronoun ("no one", "one of") is not a number.
+- Months and years as units, and long times in shorter units: "2 weeks" finds `days=14`,
+  "2 years" finds `730`.
+
+### Fixed
+
+- A suggested price keeps its decimals: `Decimal("50.00")` becomes `35.00`, not `35.0`.
+
 ## [0.4.2] - 2026-12-28
 
 ### Changed
@@ -158,7 +172,8 @@ All notable changes are listed here. The format follows
 - CLI with git mode (`--ac`, `--base`), text, Markdown and JSON output, and `--fail-on` for CI.
 - GitHub Action, Claude Code skill and plugin manifest.
 
-[Unreleased]: https://github.com/neknaut/ac-drift/compare/v0.4.2...HEAD
+[Unreleased]: https://github.com/neknaut/ac-drift/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/neknaut/ac-drift/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/neknaut/ac-drift/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/neknaut/ac-drift/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/neknaut/ac-drift/compare/v0.3.0...v0.4.0
