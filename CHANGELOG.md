@@ -6,6 +6,14 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-28
+
+### Changed
+
+- The README, the docs and the `examples/shipping` demo use US dollar amounts (`$50`,
+  `$1,500.00`, `$1.5k`, `1,500 USD`) and English only. The Vietnamese example criteria are
+  removed from the demo; Vietnamese criteria still work as before.
+
 ## [0.4.1] - 2026-12-27
 
 ### Changed
@@ -150,7 +158,8 @@ All notable changes are listed here. The format follows
 - CLI with git mode (`--ac`, `--base`), text, Markdown and JSON output, and `--fail-on` for CI.
 - GitHub Action, Claude Code skill and plugin manifest.
 
-[Unreleased]: https://github.com/neknaut/ac-drift/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/neknaut/ac-drift/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/neknaut/ac-drift/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/neknaut/ac-drift/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/neknaut/ac-drift/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/neknaut/ac-drift/compare/v0.2.2...v0.3.0
