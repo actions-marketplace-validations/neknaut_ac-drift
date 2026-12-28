@@ -1,7 +1,7 @@
 """Checkout rules, written for the *old* acceptance criteria."""
 
-FREE_SHIPPING_FROM = 500_000
-FLAT_FEE = 30_000
+FREE_SHIPPING_FROM = 50
+FLAT_FEE = 5
 FREE_SHIPPING_COUPON = "FREESHIP"
 
 

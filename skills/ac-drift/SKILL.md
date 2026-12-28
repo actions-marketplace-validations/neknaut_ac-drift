@@ -41,7 +41,7 @@ For each finding, open the test and decide:
 
 Then look for stale tests the scanner cannot see: values computed from a constant,
 fixtures, snapshots, mocks and helpers. Search for the names of constants that hold the
-old value (for example `FREE_SHIPPING_FROM = 500_000` in the code under test).
+old value (for example `FREE_SHIPPING_FROM = 50` in the code under test).
 
 ## 4. Report
 

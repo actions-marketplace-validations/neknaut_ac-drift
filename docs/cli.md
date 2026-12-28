@@ -34,15 +34,15 @@ folders are always skipped.
 
 ## Glossary
 
-`--glossary FILE.json` adds word mappings on top of the built-in Vietnamese ones. Keys
-are phrases as they appear in your criteria (accents are ignored), values are the words
+`--glossary FILE.json` adds word mappings on top of the built-in synonyms. Keys
+are phrases as they appear in your criteria (case and accents are ignored), values are the words
 your code uses:
 
 ```json
 {
-  "hội viên": "member membership",
-  "phí ship": "shipping fee",
-  "kho": "warehouse stock"
+  "subscriber": "member membership",
+  "delivery charge": "shipping fee",
+  "inventory": "warehouse stock"
 }
 ```
 

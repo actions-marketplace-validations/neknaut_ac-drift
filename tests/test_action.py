@@ -120,13 +120,13 @@ class ActionTests(unittest.TestCase):
 
     def test_drift_from_an_earlier_edit_is_kept(self):
         head = "## Acceptance criteria\n- AC1: Orders from "
-        v1, v2, v3 = (head + t for t in ("500,000đ get free shipping.\n", "300,000đ get free shipping.\n",
-                                         "300,000đ always get free shipping.\n"))
+        v1, v2, v3 = (head + t for t in ("$50 get free shipping.\n", "$35 get free shipping.\n",
+                                         "$35 always get free shipping.\n"))
         self.history = [v1, v2, v3]
         event = {"action": "edited", "changes": {"body": {"from": v2}}, "issue": {"number": 1, "body": v3}}
         with mock.patch.object(action, "upsert_comment") as post:
             self.run_action(event, "issues")
-        self.assertIn("500_000 → 300_000", post.call_args[0][3])
+        self.assertIn("50 → 35", post.call_args[0][3])
         self.assertIn("in an earlier edit", post.call_args[0][3])
 
     def test_unreadable_history_falls_back_to_the_event(self):

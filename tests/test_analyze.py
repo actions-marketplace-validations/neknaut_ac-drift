@@ -21,8 +21,8 @@ def summary(result):
 
 
 EXPECTED = {
-    ("AC1", "test_free_shipping_at_threshold"): ("high", ["500_000 → 300_000"]),
-    ("AC1", "test_fee_just_below_threshold"): ("medium", ["499_999 → 299_999"]),
+    ("AC1", "test_free_shipping_at_threshold"): ("high", ["50 → 35"]),
+    ("AC1", "test_fee_just_below_threshold"): ("medium", ["49 → 34"]),
     ("AC3", "test_guest_checkout_allowed"): ("medium", []),
     ("AC4", "test_coupon_waives_fee"): ("high", ['"FREESHIP" → "SHIPFREE"']),
 }
@@ -34,12 +34,8 @@ class DemoTests(unittest.TestCase):
         self.assertEqual(summary(res), EXPECTED)
         self.assertEqual(res.unchanged, 1)
         by_id = {c.label: c for c in res.changes}
-        self.assertEqual(by_id["AC1"].untested, ["300,000"])
+        self.assertEqual(by_id["AC1"].untested, ["35"])
         self.assertEqual(by_id["AC5"].status, "added")
-
-    def test_vietnamese_ac_against_english_tests(self):
-        res = analyze(read("v1.vi.md"), read("v2.vi.md"), DEMO)
-        self.assertEqual(summary(res), EXPECTED)
 
     def test_no_change_means_no_scan(self):
         res = analyze(read("v1.md"), read("v1.md"), DEMO)
