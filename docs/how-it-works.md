@@ -46,7 +46,8 @@ Each file is split into individual tests: Python `def test_*` (with decorators s
 `@pytest.mark.parametrize`), JavaScript, Dart, Pest, ScalaTest and Kotest `it`/`test` calls,
 Go `func Test*`, methods annotated with `@Test`, `[Fact]`, `#[test]` and similar, RSpec
 `it … do`, Elixir `test "…" do`, Spock `def "…"()`, GoogleTest `TEST(…)` and Catch2
-`TEST_CASE(…)`, Jest/Vitest `it.each` tables, and Gherkin scenarios.
+`TEST_CASE(…)`, Jest/Vitest `it.each` tables, and Gherkin scenarios. The rows of a
+`describe.each` table count at every test inside that `describe`.
 Lines outside any test form one extra unit, "(module level)", for shared constants and
 fixtures. `conftest.py` files are scanned too, wherever they are.
 
@@ -129,6 +130,18 @@ the criterion's number has a unit the name cannot have (an amount, a percentage,
 size) and the criterion does not use the name's words, the literal does not count. "Riders
 less than 30 ride free" has no unit, so `fare(age=30)` still does.
 
+The other way round, a small number (under 10) counts in full when it is set to or compared with
+a name that uses the criterion's words: `MIN_PASSWORD_LENGTH == 8`, `len(password) >= 8` and
+`assertEqual(PASSWORD_MIN, 8)` for "passwords of at least 8 characters", but not
+`PAGE_SIZE == 8`.
+
+Next to a limit, a test checks the values just inside and outside it: `49` and `51` for 50.
+For an amount of money that is a cent as well, so `999.99` and `Decimal("1000.01")` count as
+boundary tests of "orders over $1,000".
+
+Tests that check the old rule on purpose can be marked with an `ac-drift: ignore` comment; see
+[Keeping a test that checks the old rule](../README.md#keeping-a-test-that-checks-the-old-rule).
+
 ## 4. Untested values
 
 For changed and added criteria, any new value or string that appears in no test at all is
@@ -147,7 +160,7 @@ each flagged test and search for the rest.
 
 `python benchmark/run.py` runs ac-drift on small labelled cases in
 [`benchmark/cases.py`](../benchmark/cases.py) and lists every wrong report and every miss. At
-the default confidence it finds 37 of 37 stale tests with no wrong report over 40 cases. We
+the default confidence it finds 41 of 41 stale tests with no wrong report over 43 cases. We
 wrote these cases ourselves, many of them from bugs and gaps we then fixed, so read the numbers as a regression
 check and not as the accuracy to expect on your code. New cases, above all ones that fail, are
 welcome.

@@ -41,7 +41,8 @@ def headline(res: Result) -> str:
     found = {(f.path, f.test, f.line) for f in res.findings()}
     levels = ", ".join(f"{res.count(l)} {l}" for l in ("high", "medium", "low") if res.count(l))
     tests = f"{_plural(len(found), 'test')} to review" + (f" ({levels})" if levels else "")
-    return f"ac-drift: {what} · {tests} · scanned {_plural(res.files, 'file')}, {_plural(res.tests, 'test')}"
+    ignored = f" ({res.ignored} ignored)" if res.ignored else ""
+    return f"ac-drift: {what} · {tests} · scanned {_plural(res.files, 'file')}, {_plural(res.tests, 'test')}{ignored}"
 
 
 NOTHING_SCANNED = ("no test files were found, so nothing was checked: point --repo at the project, "
@@ -155,7 +156,7 @@ def render_markdown(res: Result, title: str = "ac-drift", locate: Locate = _plac
     out = [f"## {title}", "", headline(res).replace("ac-drift: ", "")]
     if res.changes and not res.files:
         out += ["", "> [!WARNING]", "> No test files were found, so nothing was checked. Point `repo` (`--repo`) at the "
-                "folder with the tests, or name the test files with `--include`."]
+                "folder with the tests, or name the test files with `include` (`--include`)."]
     for ch in res.changes:
         out += ["", f"### {_prose(ch.label)} · {_status(ch)}"]
         if ch.old:
@@ -201,7 +202,7 @@ def to_dict(res: Result) -> dict:
     return {
         "summary": {
             "changed_criteria": len(res.changes), "unchanged_criteria": res.unchanged,
-            "files": res.files, "tests": res.tests, "findings": len(res.findings()),
+            "files": res.files, "tests": res.tests, "ignored_tests": res.ignored, "findings": len(res.findings()),
             "high": res.count("high"), "medium": res.count("medium"), "low": res.count("low"),
         },
         "criteria": [

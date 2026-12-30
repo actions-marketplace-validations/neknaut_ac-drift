@@ -99,6 +99,7 @@ class Result:
     unchanged: int
     files: int
     tests: int
+    ignored: int = 0  # tests marked "ac-drift: ignore"
 
     def findings(self) -> List[Finding]:
         return [f for c in self.changes for f in c.findings]
@@ -192,10 +193,12 @@ def _match(value: float, numbers: List[Num]) -> Optional[Tuple[int, float, float
     for i, n in enumerate(numbers):
         if n.weak:
             continue
+        money = any(factor == 100 for _, factor in n.alts)
         for alt, factor in n.alts:
             if abs(alt) < 10 or not is_int(alt):
                 continue
-            for delta in (1.0, -1.0):
+            # 999.99 and 1000.01 sit next to "$1,000" as 49 and 51 sit next to 50.
+            for delta in (1.0, -1.0, 0.01, -0.01) if money and factor == 1 else (1.0, -1.0):
                 if close(value, alt + delta):
                     return i, factor, delta
     return None
@@ -269,7 +272,8 @@ class _Scorer:
         said = self.unit.tokens & UNIT_STEMS if old.kind in ("time", "size") and not name else set()
         if said and not said & {stem(w) for w in counted_in(old, factor)}:
             return  # TTL_SECONDS == 30 is not "30 minutes"; MAX_UPLOAD_MB == 14 is not 2 weeks
-        is_new = [d for n in ch.added_numbers for alt, _ in n.alts for d in (0.0, 1.0, -1.0) if close(value, alt + d)]
+        is_new = [d for n in ch.added_numbers for alt, _ in n.alts for d in (0.0, 1.0, -1.0, 0.01, -0.01)
+                  if close(value, alt + d)]
         if delta and is_new:
             return  # 19 is next to the old 18, but it is also the new limit
         if name:
@@ -281,7 +285,9 @@ class _Scorer:
         cap = 99
         ambiguous = 0.0 in is_new  # "30 minutes" -> "30 seconds": a bare 30 fits both
         doubtful = ambiguous or idx in self.updated
-        if (old.weak and abs(value) < 10) or idx in ch.elsewhere or doubtful:  # 2 weeks as 14 days is not small
+        # 2 weeks as 14 days is not small, and neither is MIN_PASSWORD_LENGTH = 8 for "8 characters"
+        small = old.weak and abs(value) < 10 and not _named_for(ch, old, shown, code + "\n" + linked)
+        if small or idx in ch.elsewhere or doubtful:
             weight = max(1, weight // 2)
         if doubtful:
             cap = HIGH - 1
@@ -383,12 +389,36 @@ class _Scorer:
         return Finding(unit.path, unit.name, unit.start, unit.end, score, conf, hits, ctx)
 
 
+def _named_for(ch: Change, old: Num, raw: str, code: str) -> bool:
+    """``MIN_PASSWORD_LENGTH == 8`` for "passwords of at least 8 characters": a small number is no
+    longer just any 8 when it is set to, or compared with, a name that uses the criterion's words.
+    ``order_id=3`` uses "order" too, but an id is not a number of days."""
+    value = re.escape(raw) + r"(?![\w.])"
+    name = r"(?<![\w.])([A-Za-z_][\w.]*)"
+    patterns = (name + r"[\"']?\s*(?:[=:]|[=!]==?|[<>]=?)\s*" + value,  # NAME = 8, name: 8, len(name) >= 8
+                name + r"\)\s*(?:[=!]==?|[<>]=?)\s*" + value,
+                r"(?<![\w.])" + value + r"\s*(?:[=!]==?|[<>]=?)\s*" + name[len(r"(?<![\w.])"):],  # 8 <= NAME
+                name + r"\s*,\s*" + value + r"\s*\)",  # assertEqual(NAME, 8)
+                r"\(\s*" + value + r"\s*,\s*([A-Za-z_][\w.]*)",  # assertEquals(8, NAME)
+                r"expect\(\s*" + name[len(r"(?<![\w.])"):] + r"[^)]*\)\.[\w.]+\(\s*" + value)  # expect(NAME).toBe(8)
+    criterion = ch.context - FILLER
+    unlike = (OTHER_QUANTITIES | (TIME_NAMES if old.kind != "time" else set())) - criterion
+    for pattern in patterns:
+        for m in re.finditer(pattern, code):
+            words = {stem(w) for w in split_camel(m.group(1)).replace("_", " ").replace(".", " ").lower().split()}
+            if words & criterion and not words & unlike:
+                return True
+    return False
+
+
 def _bound_elsewhere(ch: Change, old: Num, raw: str, code: str) -> bool:
     """``User(age=50)`` against "orders from $50": the 50 is an age, not an amount.
 
     Only when every occurrence of the value is bound to such a name, the name is not one of the
     criterion's words, and the criterion's number has a unit the name cannot have: a money amount,
     a percentage or a duration. "Riders less than 30" has no unit, so ``age=30`` still counts.
+    The last word of a name says what it holds: ``order_id=3`` is an id, even for "orders ship
+    within 3 days".
     """
     dim = (old.kind if old.kind in ("%", "time", "size")
            else "money" if any(factor == 100 for _, factor in old.alts) else "")
@@ -398,8 +428,10 @@ def _bound_elsewhere(ch: Change, old: Num, raw: str, code: str) -> bool:
     criterion = ch.context | set(ch.removed_words) | set(ch.added_words)
     unlike = OTHER_QUANTITIES if dim == "time" else OTHER_QUANTITIES | TIME_NAMES if dim else TIME_NAMES
     for name in names:
-        words = {stem(w) for w in split_camel(name).replace("_", " ").lower().split()}
-        if words & criterion or not words & unlike:
+        parts = [stem(w) for w in split_camel(name).replace("_", " ").lower().split()]
+        words = set(parts)
+        held = bool(parts) and parts[-1] in unlike and parts[-1] not in criterion
+        if not held and (words & criterion or not words & unlike):
             return False
     return True
 
@@ -472,7 +504,8 @@ def analyze_history(old_texts: Sequence[str], new_text: str, root: str = ".", *,
     for index, changes in enumerate(versions):
         for ch in changes:
             if ch.old is not None:
-                found = [f for f in (_score(ch, u) for u in units) if f and CONFIDENCE[f.confidence] >= floor]
+                found = [f for f in (_score(ch, u) for u in units if not u.ignored)
+                         if f and CONFIDENCE[f.confidence] >= floor]
                 found.sort(key=lambda f: (-f.score, f.path, f.line))
                 ch.findings = found
             if ch.new is not None:
@@ -489,7 +522,8 @@ def analyze_history(old_texts: Sequence[str], new_text: str, root: str = ".", *,
                 seen_hits |= _hit_keys(f)
 
     tests = sum(1 for u in units if not u.name.startswith("("))
-    return Result(changes=report, unchanged=unchanged, files=files, tests=tests)
+    ignored = sum(1 for u in units if u.ignored)
+    return Result(changes=report, unchanged=unchanged, files=files, tests=tests, ignored=ignored)
 
 
 def _hit_keys(f: Finding) -> Set[Tuple[str, str, int, str, str]]:

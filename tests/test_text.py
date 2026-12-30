@@ -101,6 +101,7 @@ class FormatLikeTests(unittest.TestCase):
     def test_grouped_decimals(self):
         self.assertEqual(format_like("1,500.50", 1200), "1,200.00")
         self.assertEqual(format_like("1.500,50", 1200.5), "1.200,50")
+        self.assertEqual(format_like("1_000.01", 2000.01), "2_000.01")
 
     def test_keeps_cents(self):
         self.assertEqual(format_like("50.00", 35), "35.00")

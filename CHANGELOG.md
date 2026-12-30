@@ -8,6 +8,20 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- `ac-drift: ignore` comments: on a test's first line, its decorator or annotation, or a comment
+  line above it, the test is skipped; on another line that line is (one table row, one
+  constant). `ac-drift: ignore-file` skips a file. The summary counts skipped tests
+  ("2 tests (1 ignored)"), and the JSON has `summary.ignored_tests`.
+- The GitHub Action marks each flagged test on its line (`::warning`, `::notice` for low
+  findings), so it shows in the pull request's changed files. Turn it off with
+  `annotations: false`.
+- Action inputs `include`, `exclude` and `glossary`, as on the command line.
+- Jest/Vitest `describe.each` tables (arrays and templates): the rows count at every test inside.
+- A small number set to or compared with a name from the criterion counts in full:
+  `MIN_PASSWORD_LENGTH == 8` for "at least 8 characters" is a medium finding, not a hidden low.
+- An amount of money has boundary values one cent away: `Decimal("1000.01")` and `999.99` for
+  "orders over $1,000".
+
 - Setup code is followed: a value set in `setUp`/`setup_method`, Jest/Mocha `beforeEach`,
   JUnit `@BeforeEach`, NUnit `[SetUp]`, RSpec `before` or `let` (also `let(:cart) { Cart.new(total: 50) }`)
   counts at the tests that use that variable, together with later setup lines such as
@@ -43,6 +57,12 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- A repository with thousands of test files is scanned several times faster: files that import
+  from another test file were found by joining every file's text again for each helper file.
+  3,000 files with 36,000 tests took 47 s, now 7 s.
+- `1_000.01` keeps its underscore in suggestions: `2_000.01`, not `2000.01`.
+- `find_order(order_id=3)` is no longer a medium finding for "orders ship within 3 days": the
+  last word of a name says what it holds, and an id is not a number of days.
 - In a shallow clone without the base commit, every criterion was reported as "added" and no
   test was flagged: git reports a missing commit like a missing file. Now the commit is fetched,
   or the run stops with an error that says so.

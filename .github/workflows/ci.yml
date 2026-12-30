@@ -35,6 +35,7 @@ jobs:
           old: examples/shipping/ac/v1.md
           new: examples/shipping/ac/v2.md
           repo: examples/shipping
+          annotations: false   # the demo's findings are expected, not warnings for this pull request
       - name: Check the action's outputs
         env:
           FINDINGS: ${{ steps.drift.outputs.findings }}
@@ -54,6 +55,7 @@ jobs:
           old: examples/shipping/ac/v1.md
           new: examples/shipping/ac/v2.md
           repo: examples/shipping
+          annotations: false   # the demo's findings are expected, not warnings for this pull request
       - name: Check the action's outputs
         shell: bash
         env:

@@ -121,6 +121,8 @@ inserting a criterion and renumbering the rest is fine. If the document has an "
 | `30%` | `0.3` | value |
 | `30 minutes` | `1800` (seconds) or `1800000` (ms) | value |
 | `from $1,500` | `1_499`, `1_501` | boundary |
+| `over $1,000` | `Decimal("1000.01")`, `999.99` | boundary |
+| `at least 8 characters` | `MIN_PASSWORD_LENGTH == 8`, `len(password) >= 8` | value |
 | `"FREESHIP"` | `coupon="FREESHIP"` | string |
 | `Guest users can …` (removed) | `test_guest_checkout_allowed` | word |
 | `30 minutes` → `30 seconds` | `1800` → suggests `30` | value |
@@ -130,7 +132,7 @@ inserting a criterion and renumbering the rest is fine. If the document has an "
 | `$50` | a pytest fixture `return order(total=50)`, in the file or a `conftest.py` | value |
 | `$50` | `self.cart = Cart(total=50)` in `setUp`, `beforeEach`, `@BeforeEach` or RSpec `let` | value |
 | `$50` | a helper `def make_cart(total=50)` that the test calls | value |
-| `$50` | `tests/fixtures/order.json`, an `it.each` table, a Jest snapshot | value |
+| `$50` | `tests/fixtures/order.json`, an `it.each` or `describe.each` table, a Jest snapshot | value |
 | `5 MB`, `6 pm`, `2 weeks` | `5 * 1024 * 1024`, `time(18, 0)`, `RETURN_DAYS == 14` | value |
 | `Guests can check out` | `test_anonymous_purchase` | word |
 | a condition added: `… on their first order` | tests of the old, wider rule | meaning |
@@ -158,6 +160,22 @@ assertion or test-data line), for removed words in its name or body, and for voc
 shares with the criterion. A test that shares no words with the criterion never goes above
 `low`, however many numbers match, so `30` in a chess clock test does not get flagged
 because a session timeout changed from 30 to 15 minutes.
+
+### Keeping a test that checks the old rule
+
+Some tests check the old rule on purpose: orders placed before the change keep the old
+threshold, or a migration test reads old data. Mark them with an `ac-drift: ignore` comment, so
+`--fail-on` can stay on:
+
+```python
+def test_legacy_orders_keep_free_shipping():  # ac-drift: ignore - placed before the change
+    assert legacy_fee(Order(total=50)) == 0
+```
+
+On the test's first line (or its decorator or annotation), or on a comment line right above
+it, the marker skips the whole test. On any other line it skips that line, or the line under
+a comment line: one row of a table, one constant. `ac-drift: ignore-file` skips the file. The
+marker counts in comments only, and the summary says how many tests were skipped.
 
 ## GitHub Action
 
@@ -200,8 +218,10 @@ jobs:
           fail-on: high
 ```
 
-The report goes to the job summary (and to a PR comment with `comment: true`). Outputs
-`findings`, `high` and `untested` can drive later steps.
+The report goes to the job summary (and to a PR comment with `comment: true`), and each
+flagged test is marked on its line in the pull request's changed files. Outputs `findings`,
+`high` and `untested` can drive later steps. If your tests are not found by name, add
+`include: checks/**/*.py`; see [all inputs](docs/github-action.md#inputs).
 
 ## Claude Code skill
 
@@ -231,7 +251,8 @@ Or copy [`skills/ac-drift`](skills/ac-drift) into `.claude/skills/`.
 - Common synonyms are built in (guest = anonymous, checkout = purchase, cart = basket …). If
   your code uses its own words, map them with `--glossary`, or let the skill look for them.
 - A rewrite with no numbers, strings or distinctive words in common gives little to match.
-- Small numbers (`1`, `3`) appear everywhere, so they count for less.
+- Small numbers (`1`, `3`) appear everywhere, so they count for less, unless they are set to or
+  compared with a name that uses the criterion's words (`MIN_PASSWORD_LENGTH == 8`).
 - Findings are leads, not verdicts. Read them, or let the skill do it.
 
 ## Development

@@ -438,6 +438,82 @@ class UnitTests(unittest.TestCase):
         self.assertEqual([f.hits[0].suggest for f in res.findings()], ["18:00 → 20:00"])
 
 
+class SmallNumberTests(unittest.TestCase):
+    PW_OLD, PW_NEW = "- Passwords must have at least 8 characters.", "- Passwords must have at least 12 characters."
+
+    def test_small_number_set_to_a_name_from_the_criterion(self):
+        for line in ("assert MIN_PASSWORD_LENGTH == 8", "assert len(password) >= 8", "self.assertEqual(MIN_PASSWORD_LENGTH, 8)",
+                     "assert 8 <= policy.password_min", "expect(PASSWORD_MIN).toBe(8)"):
+            src = f"def test_policy():\n    {line}\n"
+            self.assertEqual(flagged({"tests/test_pw.py": src}, self.PW_OLD, self.PW_NEW), ["test_policy"], line)
+
+    def test_small_number_in_a_named_constant(self):
+        src = "MIN_PASSWORD_LENGTH = 8\n\ndef test_policy():\n    assert valid(\"x\" * MIN_PASSWORD_LENGTH)\n"
+        self.assertEqual(flagged({"tests/test_pw.py": src}, self.PW_OLD, self.PW_NEW), ["test_policy"])
+
+    def test_small_number_with_another_name_stays_weak(self):
+        for line in ("assert PAGE_SIZE == 8", "assert client.retries == 8", "assert len(items) == 8",
+                     "assert password_reset(attempts=8)", "assert password_page == 8"):
+            src = f"def test_policy():\n    {line}\n"
+            self.assertEqual(flagged({"tests/test_pw.py": src}, self.PW_OLD, self.PW_NEW), [], line)
+
+    def test_an_id_is_not_a_count(self):
+        old, new = "- Orders ship within 3 days.", "- Orders ship within 5 days."
+        src = ("def test_shipping_days():\n    assert SHIPPING_DAYS == 3\n\n"
+               "def test_order_lookup():\n    assert find_order(order_id=3).shipped\n")
+        self.assertEqual(flagged({"tests/test_orders.py": src}, old, new), ["test_shipping_days"])
+
+
+class MoneyBoundaryTests(unittest.TestCase):
+    def test_cents_next_to_the_limit(self):
+        src = ("def test_just_over():\n    assert needs_approval(Decimal(\"1000.01\"))\n\n"
+               "def test_just_under():\n    assert not needs_approval(999.99)\n\n"
+               "def test_python_style():\n    assert needs_approval(1_000.01)\n")
+        res = run_on({"tests/test_order_approval.py": src}, "- Orders over $1,000 need approval.", "- Orders over $2,000 need approval.")
+        self.assertEqual(sorted((f.test, f.hits[0].suggest) for f in res.findings()),
+                         [("test_just_over", "1000.01 → 2000.01"), ("test_just_under", "999.99 → 1999.99"),
+                          ("test_python_style", "1_000.01 → 2_000.01")])
+
+    def test_cents_only_for_money(self):
+        src = "def test_ratio():\n    assert approval_ratio(order) == 50.01\n"
+        res = run_on({"tests/test_order_approval.py": src}, "- Approve orders over 50 items.", "- Approve orders over 60 items.")
+        self.assertEqual(res.findings(), [])
+
+
+class IgnoreTests(unittest.TestCase):
+    """An "ac-drift: ignore" comment keeps a test that checks the old rule on purpose out of the report."""
+
+    def test_whole_test(self):
+        for src in ("def test_legacy():  # ac-drift: ignore - v1 orders keep $50\n    assert legacy_fee(50) == 0\n",
+                    "# ac-drift: ignore\n@pytest.mark.parametrize('total', [50])\ndef test_legacy(total):\n    assert fee(total) == 0\n",
+                    "@pytest.mark.parametrize('total', [50])  # ac-drift: ignore\ndef test_legacy(total):\n    assert fee(total) == 0\n"):
+            res = run_on({"tests/test_shipping.py": src}, SHIP_OLD, SHIP_NEW)
+            self.assertEqual((res.findings(), res.ignored), ([], 1), src)
+        js = "// ac-drift: ignore\ntest('legacy free shipping', () => {\n  expect(legacyFee(50)).toBe(0);\n});\n"
+        self.assertEqual(flagged({"tests/shipping.test.js": js}), [])
+
+    def test_one_line_or_row(self):
+        src = ("@pytest.mark.parametrize('total, fee', [\n    (50, 0),  # ac-drift: ignore\n    (49, 5),\n])\n"
+               "def test_shipping(total, fee):\n    assert fee_for(total) == fee\n\n"
+               "def test_free_shipping():\n    # ac-drift: ignore\n    assert legacy_fee(50) == 0\n    assert fee(50) == 0\n")
+        res = run_on({"tests/test_shipping.py": src}, SHIP_OLD, SHIP_NEW)
+        self.assertEqual(sorted((f.test, [h.line for h in f.hits if h.kind != "word"]) for f in res.findings()),
+                         [("test_free_shipping", [11]), ("test_shipping", [3])])
+        self.assertEqual(res.ignored, 0)
+
+    def test_constant_and_file(self):
+        self.assertEqual(flagged({"tests/test_shipping.py": "FREE_FROM = 50  # ac-drift: ignore\n\n"
+                                  "def test_free_shipping():\n    assert fee(FREE_FROM) == 0\n"}), [])
+        self.assertEqual(flagged({"tests/test_legacy.py": "# ac-drift: ignore-file (frozen v1 behaviour)\n"
+                                  "def test_free_shipping():\n    assert fee(50) == 0\n"}), [])
+        self.assertEqual(flagged({"tests/fixtures/shipping.yaml": "# ac-drift: ignore\nlegacy_total: 50\ntotal: 50\n"}),
+                         ["(data) shipping.yaml"])
+
+    def test_only_in_comments(self):
+        src = 'def test_free_shipping():\n    note = "# ac-drift: ignore"\n    assert fee(50) == 0\n'
+        self.assertEqual(flagged({"tests/test_shipping.py": src}), ["test_free_shipping"])
+
+
 class DataFileTests(unittest.TestCase):
     def test_fixtures_tables_and_snapshots(self):
         for path, body in {

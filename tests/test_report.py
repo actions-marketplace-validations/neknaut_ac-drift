@@ -3,7 +3,7 @@ import tempfile
 import unittest
 
 from ac_drift import analyze, analyze_history
-from ac_drift.report import fit, render_markdown, render_text, strip_ansi
+from ac_drift.report import fit, render_markdown, render_text, strip_ansi, to_dict
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEMO = os.path.join(ROOT, "examples", "shipping")
@@ -67,6 +67,18 @@ class ReportTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class IgnoredCountTests(unittest.TestCase):
+    def test_summary_counts_ignored_tests(self):
+        with tempfile.TemporaryDirectory() as root:
+            os.makedirs(os.path.join(root, "tests"))
+            with open(os.path.join(root, "tests", "test_shipping.py"), "w", encoding="utf-8") as fh:
+                fh.write("def test_legacy():  # ac-drift: ignore\n    assert legacy_fee(50) == 0\n\n"
+                         "def test_other():\n    assert other() == 1\n")
+            res = analyze("- Orders from $50 get free shipping.", "- Orders from $35 get free shipping.", root)
+        self.assertIn("scanned 1 file, 2 tests (1 ignored)", render_text(res, color=False))
+        self.assertEqual(to_dict(res)["summary"]["ignored_tests"], 1)
 
 
 class NothingScannedTests(unittest.TestCase):

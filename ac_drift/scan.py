@@ -5,7 +5,7 @@ import fnmatch
 import os
 import re
 from dataclasses import dataclass, field
-from typing import Iterator, List, Optional, Sequence, Set, Tuple
+from typing import Dict, Iterator, List, Optional, Sequence, Set, Tuple
 
 from .text import CODE_STR_RE, Lexicon, Num, code_literals, fold, parse_numbers, quoted_strings, split_camel
 
@@ -85,6 +85,7 @@ class Unit:
     tokens: Set[str]
     name_tokens: Set[str]
     name_nums: List[Num]
+    ignored: bool = False  # an "ac-drift: ignore" comment on the test
 
 
 def is_test_file(rel: str) -> bool:
@@ -284,6 +285,7 @@ _METHOD = re.compile(r"\b(?:fun|void|func|fn|function|Task)\s+(?:\([^)]*\)\s*)?(
 _NAME_ARG = re.compile(r"\(\s*(" + CODE_STR_RE.pattern + ")")
 _EACH_NAME = re.compile(r"[)`]\s*\(\s*(" + CODE_STR_RE.pattern + ")")
 _EACH_TABLE = re.compile(r"^\s*(?:it|test)(?:\.(?:only|skip|concurrent))*\.each\s*`\s*$")  # Jest, Vitest
+_EACH_BLOCK = re.compile(r"^\s*describe(?:\.(?:only|skip|concurrent))*\.each\s*(?P<open>[(`])")
 
 
 def _call_name(lines: List[str], start: int, end: int) -> Optional[str]:
@@ -434,6 +436,34 @@ def _feature_units(lines: List[str]) -> List[Span]:
 
 
 # -- building units ---------------------------------------------------------------
+
+
+_IGNORE = re.compile(r"\bac-drift:\s*ignore(-file)?\b", re.I)
+
+
+def _ignore_marks(lines: List[str]) -> Tuple[Set[int], Set[int], bool]:
+    """Lines with an ``ac-drift: ignore`` comment, lines right below a comment line with one, and
+    whether the file has ``ac-drift: ignore-file``. The marker counts in comments only."""
+    own: Set[int] = set()
+    below: Set[int] = set()
+    whole = False
+    for i, text in enumerate(lines):
+        if "ac-drift" not in text.lower():
+            continue
+        bare = CODE_STR_RE.sub('""', text)
+        starts = [p for p in (bare.find("#"), bare.find("//"), bare.find("/*"), bare.find("<!--")) if p >= 0]
+        if bare.lstrip().startswith("*"):  # inside a block comment
+            starts.append(bare.find("*"))
+        m = _IGNORE.search(bare, min(starts)) if starts else None
+        if not m:
+            continue
+        if m.group(1):
+            whole = True
+        elif bare[:min(starts)].strip():
+            own.add(i)
+        else:
+            below.add(i + 1)  # a comment line is about the line under it
+    return own, below, whole
 
 
 def _line(no: int, text: str, strong: bool, lang: str) -> Line:
@@ -712,13 +742,20 @@ class _File:
                     continue
                 line = next((ln for ln in at if ln.strong), at[0])
                 where = " ".join(part for part in (source, "fixture" if fixture else const.kind, "line") if part)
-                line.note += f"  [{const.name}: {where} {const.lines[0].no}]"
-                for ln in const.lines:
-                    line.linked += "\n" + ln.text
-                    line.nums = line.nums + ln.nums
-                    line.strings = line.strings + ln.strings
-                    line.string_nums = line.string_nums + ln.string_nums
-                    used.add(ln.no)
+                used |= _give(line, const.lines, f"{const.name}: {where} {const.lines[0].no}")
+        return used
+
+    def link_tables(self, tables: List[Tuple[int, int, int]]) -> Set[int]:
+        """describe.each(table)('name', fn): the rows are test data for every test in the block."""
+        used: Set[int] = set()
+        if not self.outside:
+            return used
+        for first, last, end in tables:
+            rows = [ln for ln in self.outside.lines if first <= ln.no - 1 <= last]
+            for unit in self.units:
+                if rows and last < unit.lines[0].no - 1 <= end:
+                    line = next((ln for ln in unit.lines if ln.strong), unit.lines[0])
+                    used |= _give(line, rows, f"table line {rows[0].no}")
         return used
 
     def drop(self, used: Set[int]) -> None:
@@ -726,6 +763,47 @@ class _File:
         for ln in self.outside.lines if self.outside else []:
             if ln.no in used:
                 ln.nums, ln.strings, ln.string_nums = [], [], []
+
+
+def _give(line: Line, source: List[Line], note: str) -> Set[int]:
+    """Count the values of ``source`` lines at ``line`` of a test. Returns their line numbers."""
+    line.note += f"  [{note}]"
+    for ln in source:
+        line.linked += "\n" + ln.text
+        line.nums = line.nums + ln.nums
+        line.strings = line.strings + ln.strings
+        line.string_nums = line.string_nums + ln.string_nums
+    return {ln.no for ln in source}
+
+
+def _each_tables(lines: List[str], code: List[str]) -> List[Tuple[int, int, int]]:
+    """(first table line, last table line, last line of the block) of each describe.each block."""
+    out: List[Tuple[int, int, int]] = []
+    for i, line in enumerate(lines):
+        m = _EACH_BLOCK.match(line)  # the raw line: masking hides the backtick of a template table
+        if not m:
+            continue
+        if m.group("open") == "`":
+            last = next((k for k in range(i + 1, min(len(lines), i + 200)) if lines[k].lstrip().startswith("`")), None)
+        else:
+            last = _call_close(code, i)
+        if last is not None:
+            out.append((i, last, _block_end(code, i, False)))
+    return out
+
+
+def _call_close(code: List[str], i: int) -> Optional[int]:
+    """The line where the first bracket opened on line ``i`` closes."""
+    depth = 0
+    for k in range(i, min(len(code), i + 400)):
+        for ch in code[k]:
+            if ch in "([{":
+                depth += 1
+            elif ch in ")]}":
+                depth -= 1
+                if depth == 0:
+                    return k
+    return None
 
 
 def _link_files(files: List[_File]) -> None:
@@ -743,17 +821,26 @@ def _link_files(files: List[_File]) -> None:
             given[id(user)] |= {c.name for c in fixtures}
             used |= user.link(fixtures, "conftest", fixture=True)
         helper.drop(used)
+    # The top-level text of each file, and which files name each word there, built once: a repository
+    # with thousands of test files would otherwise join every file's text again for each helper file.
+    tops = {id(f): "\n".join(ln.text for ln in f.outside.lines) for f in files if f.outside}
+    naming: Dict[str, List[_File]] = {}
+    for user in files:
+        for word in set(re.findall(r"\w+", tops.get(id(user), ""))):
+            naming.setdefault(word, []).append(user)
     for helper in files:
         stem = os.path.splitext(os.path.basename(helper.path))[0]
         if not (helper.constants or helper.helpers) or stem in ("index", "__init__"):
             continue
+        parts = re.findall(r"\w+", stem)  # test-helpers.js and cart.fixtures.ts are named by every part
+        users = naming.get(min(parts, key=lambda w: len(naming.get(w, []))), []) if parts else files
+        if parts != [stem]:
+            users = [f for f in users if re.search(r"\b" + re.escape(stem) + r"\b", tops.get(id(f), ""))]
         used: Set[int] = set()
-        for user in files:
-            if user is helper or not user.outside:
+        for user in users:
+            if user is helper:
                 continue
-            top = "\n".join(ln.text for ln in user.outside.lines)
-            if not re.search(r"\b" + re.escape(stem) + r"\b", top):
-                continue
+            top = tops[id(user)]
             own = {c.name for c in user.constants + user.helpers}
             wanted = [c for c in helper.constants if c.name not in own and c.name.isupper()]
             wanted += [c for c in helper.helpers if c.name not in own]
@@ -773,8 +860,11 @@ def _parse(path: str, text: str, lex: Lexicon) -> _File:
     lines = text.splitlines()
     if not lines:
         return _File(path, [], [], lang, [], [], None)
+    own, below, whole = _ignore_marks(lines)
+    if whole:
+        return _File(path, [], [], lang, [], [], None)
     if ext in DATA_EXTS:
-        return _data_file(path, lines, lex)
+        return _data_file(path, lines, lex, own | below)
     masked: Masked = (lines, set()) if lang == "feature" else _mask(lines, ext)
     if lang == "py":
         spans = _py_units(lines, masked)
@@ -810,18 +900,31 @@ def _parse(path: str, text: str, lex: Lexicon) -> _File:
     plain = [i for i in rest if i not in spanned and i not in in_helpers]
     constants = [] if lang == "feature" else _constants(lines, code, plain, lang, setup)
     parsed = _File(path, units, code, lang, bodies, constants, outside, fixtures, helpers)
-    parsed.drop(parsed.link(constants) | parsed.link(fixtures, fixture=True) | parsed.link(helpers))
+    for unit, (_, start, body, _) in zip(units, spans):
+        unit.ignored = bool({start, body} & (own | below))  # on the test, its annotation or the comment above
+    _forget([ln for u in units + ([outside] if outside else []) for ln in u.lines]
+            + [ln for c in constants + fixtures + helpers for ln in c.lines], own | below)
+    parsed.drop(parsed.link(constants) | parsed.link(fixtures, fixture=True) | parsed.link(helpers)
+                | parsed.link_tables(_each_tables(lines, code) if lang == "js" else []))
     if outside:
         units.append(outside)
     return parsed
 
 
-def _data_file(path: str, lines: List[str], lex: Lexicon) -> _File:
+def _forget(lines: List[Line], ignored: Set[int]) -> None:
+    """Lines marked ``ac-drift: ignore`` hold no values."""
+    for ln in lines:
+        if ln.no - 1 in ignored:
+            ln.nums, ln.strings, ln.string_nums = [], [], []
+
+
+def _data_file(path: str, lines: List[str], lex: Lexicon, ignored: Set[int]) -> _File:
     """A fixture, table or snapshot: one unit whose every line is test data."""
     idxs = [i for i, ln in enumerate(lines) if ln.strip()]
     if not idxs:
         return _File(path, [], [], "data", [], [], None)
     unit = _unit(path, "(data) " + os.path.basename(path), idxs, len(lines), lines, "data", lex)
+    _forget(unit.lines, ignored)
     unit.name_tokens = lex.keywords(split_camel(os.path.splitext(os.path.basename(path))[0]).replace("_", " "))
     return _File(path, [unit], lines, "data", [], [], None)
 
