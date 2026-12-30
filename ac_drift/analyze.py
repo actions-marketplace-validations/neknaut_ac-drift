@@ -1,6 +1,7 @@
 """Compare two versions of acceptance criteria and find tests that still assert the old one."""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple
 
@@ -22,6 +23,17 @@ FILLER = {stem(w) for w in """always also now currently automatically automatic 
 properly simply easily directly please able""".split()}
 LITERAL_CAP = 8
 HIGH, MEDIUM, LOW = 6, 4, 2
+# An assertion that a value passes (True) or fails (False) the rule: valid(10) is False.
+_PASSES = re.compile(r"\b(?:true|True|TRUE|toBeTruthy|assertTrue|be_truthy|isTrue)\b")
+_FAILS = re.compile(r"\b(?:false|False|FALSE|toBeFalsy|assertFalse|be_falsey|isFalse|refute)\b"
+                    r"|\bassert\s+not\b|\bassert\s*!|\.not\.")
+_BOOL_ARGUMENT = re.compile(r"\w\s*[=:]\s*(?:true|false|True|False)\b")  # gift=False, {express: true}
+_RULES: Dict[str, Callable[[float, float], bool]] = {
+    "at least": lambda x, limit: x >= limit,
+    "more than": lambda x, limit: x > limit,
+    "at most": lambda x, limit: x <= limit,
+    "less than": lambda x, limit: x < limit,
+}
 
 
 @dataclass
@@ -61,6 +73,7 @@ class Change:
     context: Set[str] = field(default_factory=set)
     meaning: str = ""  # negation | comparison | condition: the rule changed without losing a value
     meaning_text: str = ""  # the same, for people
+    rule: str = ""  # the one comparison both versions use ("at least"): a value passes or fails it
     kept_numbers: List[Num] = field(default_factory=list)  # suspicious when the comparison changed
     elsewhere: Set[int] = field(default_factory=set)
     findings: List[Finding] = field(default_factory=list)
@@ -117,6 +130,8 @@ def _diff_numbers(ch: Change, old_text: str, new_text: str) -> None:
 def _diff_meaning(ch: Change, old_text: str, new_text: str) -> None:
     """Notice rules that changed although nothing disappeared: 'can' -> 'cannot', 'from' -> 'over'."""
     before, after = comparisons(old_text), comparisons(new_text)
+    if before == after and len(set(before)) == 1 and before[0] in _RULES:
+        ch.rule = before[0]
     if negations(old_text) != negations(new_text):
         ch.meaning, ch.meaning_text = "negation", "negation or restriction changed"
     elif before != after and parse_numbers(old_text) and parse_numbers(new_text):
@@ -177,6 +192,23 @@ def _match(value: float, numbers: List[Num]) -> Optional[Tuple[int, float, float
     return None
 
 
+def _asserted(code: str) -> Optional[bool]:
+    """Does the line assert that something passes (True) or fails (False)? None if it does not say."""
+    code = _BOOL_ARGUMENT.sub(" ", code)
+    passes, fails = bool(_PASSES.search(code)), bool(_FAILS.search(code))
+    return passes if passes != fails else None
+
+
+def _follows_new_rule(ch: Change, old: Num, new: Optional[Num], value: float, factor: float, code: str) -> bool:
+    """'At least 10' -> 'at least 11', and the test says valid(10) is False: it was already updated."""
+    check = _RULES.get(ch.rule)
+    asserted = _asserted(code)
+    if check is None or asserted is None or new is None or old.kind != new.kind or not factor or not old.value:
+        return False
+    x = value / factor * old.quantity / old.value  # in the common unit, so 1 hour matches 60 minutes
+    return check(x, new.quantity) == asserted != check(x, old.quantity)
+
+
 def _has_string(raw: str, folded: str, s: str, others: List[str]) -> bool:
     """Does a literal contain ``s``? If ``others`` differ only by case, case decides."""
     if any(fold(s) == fold(o) for o in others):
@@ -220,6 +252,8 @@ class _Scorer:
             return
         idx, factor, delta = m
         old, new = ch.removed_numbers[idx], ch.number_map.get(idx)
+        if not name and _follows_new_rule(ch, old, new, value, factor, code):
+            return
         is_new = [d for n in ch.added_numbers for alt, _ in n.alts for d in (0.0, 1.0, -1.0) if close(value, alt + d)]
         if delta and is_new:
             return  # 19 is next to the old 18, but it is also the new limit

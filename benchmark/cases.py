@@ -378,4 +378,40 @@ def test_customer_order_history():
 def test_customer_can_cancel_order():
     assert cancel(order()).ok
 """}, []),
+    Case("table-driven Go test",
+         "- Orders from $50 get free shipping.", "- Orders from $35 get free shipping.",
+         {"shipping_test.go": """
+func TestShippingFee(t *testing.T) {
+	cases := []struct{ total, want int }{
+		{50, 0},
+		{20, 5},
+	}
+	for _, c := range cases {
+		if got := ShippingFee(c.total); got != c.want {
+			t.Errorf("fee(%d) = %d", c.total, got)
+		}
+	}
+}
+
+func TestPaymentRetries(t *testing.T) {
+	if got := Retries(); got != 50 {
+		t.Fatalf("retries = %d", got)
+	}
+}
+"""}, ["TestShippingFee"]),
+    Case("value in a pytest fixture",
+         "- Orders from $50 get free shipping.", "- Orders from $35 get free shipping.",
+         {"tests/conftest.py": """
+import pytest
+
+@pytest.fixture
+def threshold_order():
+    return order(total=50)
+""", "tests/test_shipping.py": """
+def test_free_shipping_at_threshold(threshold_order):
+    assert shipping_fee(threshold_order) == 0
+
+def test_paid_shipping_for_small_orders(small_order):
+    assert shipping_fee(small_order) == 5
+"""}, ["test_free_shipping_at_threshold"]),
 ]

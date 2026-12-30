@@ -6,6 +6,24 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- pytest fixtures are followed: a value in a `@pytest.fixture` (its body or `params=[…]`)
+  counts at the tests that take the fixture, in the same file or below its `conftest.py`.
+  `conftest.py` files are scanned wherever they are.
+- `-` reads the old or new criteria from standard input:
+  `git show main:docs/checkout.md | ac-drift - docs/checkout.md`.
+
+### Fixed
+
+- Rows of a table-driven test (`{50, 0},` in Go, `(50, 0),` in Python, `[50, 0],` in
+  JavaScript) count as test data. Before, a Go table test that still listed the old value
+  was only a low finding and hidden by default.
+- A test whose `true`/`false` assertion already follows the new limit is not reported. With
+  "at least 10 characters" changed to "at least 11", `valid('a'.repeat(10))` being `false` is
+  the new rule's boundary test, not a stale one. This was the benchmark's only wrong report.
+- Numbers written without grouping keep it in reports: a year is `2026`, not `2,026`.
+
 ## [0.5.0] - 2026-12-28
 
 ### Added

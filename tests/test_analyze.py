@@ -108,6 +108,14 @@ class ScenarioTests(unittest.TestCase):
         )
         self.assertEqual(res.changes[0].findings, [])
 
+    def test_table_driven_go_test(self):
+        go = ("func TestShippingFee(t *testing.T) {\n\tcases := []struct{ total, want int }{\n"
+              "\t\t{50, 0},\n\t\t{20, 5},\n\t}\n\tfor _, c := range cases {\n"
+              "\t\tif got := ShippingFee(c.total); got != c.want {\n\t\t\tt.Errorf(\"fee(%d) = %d\", c.total, got)\n"
+              "\t\t}\n\t}\n}\n")
+        res = run_on({"shipping_test.go": go}, "- Orders from $50 get free shipping.", "- Orders from $35 get free shipping.")
+        self.assertEqual([(f.test, f.confidence) for f in res.findings()], [("TestShippingFee", "medium")])
+
     def test_removed_criterion_flags_its_tests(self):
         res = run_on(
             {"test_c.py": "def test_coupon():\n    assert apply('WELCOME10') == 10\n\n"
@@ -188,6 +196,34 @@ class ChangeKindTests(unittest.TestCase):
             self.assertEqual(one_test("test_customer_minimum_age", body, old, new), [])
         self.assertEqual(one_test("test_customer_minimum_age", "assert allowed_age(18)", old, new), [("high", "18 → 19")])
 
+    def test_assertion_that_already_follows_the_new_limit(self):
+        old, new = "- Passwords need at least 10 characters.", "- Passwords need at least 11 characters."
+        updated = "test('rejects shorter passwords', () => {\n  expect(valid('a'.repeat(10))).toBe(false);\n});\n"
+        stale = "test('accepts long enough passwords', () => {\n  expect(valid('a'.repeat(10))).toBe(true);\n});\n"
+        self.assertEqual(run_on({"password.test.js": updated}, old, new, min_confidence="low").findings(), [])
+        self.assertEqual([f.test for f in run_on({"password.test.js": stale}, old, new).findings()],
+                         ["accepts long enough passwords"])
+        for line in ("assert not valid_password('a' * 10)", "assert valid_password('a' * 10) is False",
+                     "self.assertFalse(valid_password('a' * 10))"):
+            res = run_on({"test_password.py": f"def test_password_length():\n    {line}\n"}, old, new, min_confidence="low")
+            self.assertEqual(res.findings(), [], line)
+
+    def test_boolean_argument_is_not_the_asserted_outcome(self):
+        res = run_on({"test_shipping.py": "def test_free_shipping_at_threshold():\n"
+                                          "    assert shipping_fee(order(50), gift=False) == 0\n"},
+                     "- Orders from $50 get free shipping.", "- Orders from $60 get free shipping.")
+        self.assertEqual([f.test for f in res.findings()], ["test_free_shipping_at_threshold"])
+
+    def test_assertion_direction_needs_a_plain_rule(self):
+        # "less than" 30 -> 31: 30 is now inside the rule, so a passing test at 30 follows the new one.
+        res = run_on({"test_age.py": "def test_children_ride_free():\n    assert rides_free(age=30) is True\n"},
+                     "- Riders less than 30 ride free.", "- Riders less than 31 ride free.", min_confidence="low")
+        self.assertEqual(res.findings(), [])
+        # Without a true/false assertion the direction is unknown, so the test is still reported.
+        res = run_on({"test_age.py": "def test_children_ride_free():\n    assert fare(age=30) == 0\n"},
+                     "- Riders less than 30 ride free.", "- Riders less than 31 ride free.")
+        self.assertEqual([f.test for f in res.findings()], ["test_children_ride_free"])
+
     def test_all_values_on_a_line_are_reported(self):
         found = one_test("test_order_shipping_fee", "assert fee(500_000) == (0, 30_000)",
                          "- Order shipping is free from 500,000, else fee 30,000.",
@@ -241,3 +277,52 @@ class ConstantTests(unittest.TestCase):
         py = ("class TestOrder:\n    def setup_method(self):\n        self.total = 500_000\n\n"
               "    def test_order_ships_free(self):\n        assert ship(order(self.total)) == 0\n")
         self.assertEqual([h[1] for h in self.hits({"test_a.py": py})], ["test_order_ships_free"])
+
+
+class FixtureTests(unittest.TestCase):
+    OLD, NEW = "- Orders from $50 get free shipping.", "- Orders from $35 get free shipping."
+
+    def hits(self, files):
+        res = run_on(files, self.OLD, self.NEW, min_confidence="low")
+        return [(f.path, f.test, f.confidence, h.code, h.suggest) for f in res.findings() for h in f.hits if h.suggest]
+
+    def test_fixture_in_the_same_file(self):
+        src = ("import pytest\n\n@pytest.fixture\ndef threshold_order():\n    return order(total=50)\n\n"
+               "def test_free_shipping_at_threshold(threshold_order):\n    assert shipping_fee(threshold_order) == 0\n\n"
+               "def test_free_shipping_label():\n    assert label() == 'Free shipping'\n")
+        self.assertEqual(self.hits({"tests/test_shipping.py": src}), [
+            ("tests/test_shipping.py", "test_free_shipping_at_threshold", "high",
+             "assert shipping_fee(threshold_order) == 0  [threshold_order: fixture line 5]", "50 → 35")])
+
+    def test_fixture_params_and_multi_line_signature(self):
+        src = ("@pytest.fixture(params=[50, 20])\ndef total(request):\n    return request.param\n\n"
+               "def test_free_shipping(\n    total,\n):\n    assert shipping_fee(total) in (0, 5)\n")
+        self.assertEqual([h[1] for h in self.hits({"tests/test_shipping.py": src})], ["test_free_shipping"])
+
+    def test_fixture_from_conftest(self):
+        files = {"conftest.py": "import pytest\n\n@pytest.fixture(name='big_order')\ndef big_order_fixture():\n"
+                                "    return order(total=50)\n",
+                 "tests/test_shipping.py": "def test_free_shipping_for_big_orders(big_order):\n"
+                                           "    assert shipping_fee(big_order) == 0\n"}
+        self.assertEqual([h[:3] for h in self.hits(files)],
+                         [("tests/test_shipping.py", "test_free_shipping_for_big_orders", "high")])
+
+    def test_other_fixture_decorators(self):
+        src = ("@pytest_asyncio.fixture\nasync def threshold_order():\n    return order(total=50)\n\n"
+               "async def test_free_shipping_at_threshold(threshold_order):\n    assert shipping_fee(threshold_order) == 0\n")
+        self.assertEqual([h[1] for h in self.hits({"tests/test_shipping.py": src})], ["test_free_shipping_at_threshold"])
+
+    def test_nearest_conftest_wins(self):
+        files = {"conftest.py": "@pytest.fixture\ndef big_order():\n    return order(total=20)\n",
+                 "tests/conftest.py": "@pytest.fixture\ndef big_order():\n    return order(total=50)\n",
+                 "tests/test_shipping.py": "def test_free_shipping_for_big_orders(big_order):\n"
+                                           "    assert shipping_fee(big_order) == 0\n"}
+        res = run_on(files, self.OLD, self.NEW, min_confidence="low")
+        [finding] = [f for f in res.findings() if f.test == "test_free_shipping_for_big_orders"]
+        self.assertEqual([h.code for h in finding.hits],
+                         ["assert shipping_fee(big_order) == 0  [big_order: conftest fixture line 3]"])
+
+    def test_test_without_the_fixture_is_not_linked(self):
+        src = ("@pytest.fixture\ndef threshold_order():\n    return order(total=50)\n\n"
+               "def test_free_shipping_label(threshold):\n    assert label(threshold_order) == 'x'\n")
+        self.assertNotIn("test_free_shipping_label", [h[1] for h in self.hits({"tests/test_shipping.py": src})])

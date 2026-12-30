@@ -35,6 +35,22 @@ class UnitTests(unittest.TestCase):
         fee = units[0]
         self.assertTrue(fee.lines[1].strong)  # data row inside the decorator
 
+    def test_table_rows_inside_a_test_are_test_data(self):
+        go = ("func TestFee(t *testing.T) {\n\tcases := []struct{ total, want int }{\n"
+              "\t\t{50, 0},\n\t\t{total: 20, want: 5},\n\t}\n\tfor _, c := range cases {\n"
+              "\t\tlimit := 50\n\t\tfoo(c, limit)\n\t}\n}\n")
+        lines = {ln.text.strip(): ln.strong for ln in units_for_file("fee_test.go", go, LEX)[0].lines}
+        self.assertTrue(lines["{50, 0},"])
+        self.assertTrue(lines["{total: 20, want: 5},"])
+        self.assertFalse(lines["limit := 50"])
+        self.assertFalse(lines["foo(c, limit)"])
+        py = ("def test_fee():\n    for total, fee in [\n        (50, 0),\n        ('bulky', 30_000),\n"
+              "        (order(50), 0),\n    ]:\n        check(total, fee)\n")
+        lines = {ln.text.strip(): ln.strong for ln in units_for_file("test_fee.py", py, LEX)[0].lines}
+        self.assertTrue(lines["(50, 0),"])
+        self.assertTrue(lines["('bulky', 30_000),"])
+        self.assertFalse(lines["(order(50), 0),"])  # a call, not plain data
+
     def test_js(self):
         src = (
             "describe('fees', () => {\n"
