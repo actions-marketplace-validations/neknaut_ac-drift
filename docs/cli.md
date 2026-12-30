@@ -53,7 +53,13 @@ your code uses:
 | `--format text` | for the terminal (default) |
 | `--format md` | Markdown, for PR comments and job summaries |
 | `--format json` | for scripts and agents |
+| `--color auto\|always\|never` | colour the text report: levels, old and new criteria, suggested values (default `auto`) |
 | `--min-confidence low\|medium\|high` | hide weaker findings (default `medium`; lowered to `--fail-on` if that is weaker) |
+
+With `--color auto` the text report is coloured only when it goes straight to a terminal: not
+when it is piped or written to a file, not when `NO_COLOR` is set to anything, and not when
+`TERM=dumb`. `FORCE_COLOR` turns colour on anyway, for CI logs that show it. `--color always`
+and `--color never` override all of these. Markdown and JSON are never coloured.
 
 The JSON has a `summary` (counts) and a `criteria` list. Each criterion has `id`,
 `status`, `earlier`, `old`, `new`, `removed`, `added`, `meaning`, `untested` and `findings`; each finding has

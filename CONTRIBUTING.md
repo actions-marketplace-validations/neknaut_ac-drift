@@ -32,8 +32,9 @@ Python 3.10 or newer. Nothing to install.
 - Run `python benchmark/run.py`. If the list of mistakes changes, update `KNOWN` in
   `tests/test_benchmark.py` and say why in the pull request.
 - Keep findings explainable: every point a test gets should show up as a hit in the report.
-- If you change the report format, regenerate the demo with `python docs/make_demo.py`.
-  CI checks that `docs/demo.svg` is current.
+- If you change the report format or its colours (`STYLES` in `ac_drift/report.py`),
+  regenerate the demo with `python docs/make_demo.py`. It draws the real `--color always`
+  output, and CI checks that `docs/demo.svg` is current.
 - Run the demo once: `python -m ac_drift examples/shipping/ac/v1.md examples/shipping/ac/v2.md --repo examples/shipping`.
 
 ## Where things are

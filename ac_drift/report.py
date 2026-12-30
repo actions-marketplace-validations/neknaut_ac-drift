@@ -50,40 +50,65 @@ def _status(ch: Change) -> str:
 
 # -- text ---------------------------------------------------------------------------
 
+# ANSI colours for a terminal, by role. docs/make_demo.py draws docs/demo.svg from them.
+STYLES = {"accent": "36", "muted": "90", "del": "31", "add": "32", "high": "1;31", "medium": "33", "low": "34"}
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 
-def _hit_text(hit: Hit) -> List[str]:
+Paint = Callable[[str, str], str]
+
+
+def strip_ansi(text: str) -> str:
+    return _ANSI_RE.sub("", text)
+
+
+def _plain(text: str, role: str) -> str:
+    return text
+
+
+def _ansi(text: str, role: str) -> str:
+    """Colour each line on its own, so a line never leaves the terminal coloured."""
+    return "\n".join(f"\x1b[{STYLES[role]}m{line}\x1b[0m" if line else line for line in text.split("\n"))
+
+
+def _hit_text(hit: Hit, paint: Paint = _plain) -> List[str]:
     if hit.kind == "word":
         return [f"{hit.code} removed word: {hit.found}"]
-    lines = [f"{hit.line:>5} | {hit.code}"]
+    gutter = f"{hit.line:>5} |"
+    lines = [f"{paint(gutter, 'muted')} {hit.code}"]
     note = {"boundary": f"boundary of {hit.found}", "name": f"test name uses {hit.found}",
             "meaning": f"same subject ({hit.found}), but the rule changed"}.get(hit.kind)
     detail = "; ".join(x for x in (note, hit.suggest) if x)
     if detail:
-        lines.append(f"{'':>5} | {detail}")
+        lines.append(f"{paint(' ' * 5 + ' |', 'muted')} {paint(detail, 'add')}")
     return lines
 
 
-def render_text(res: Result) -> str:
-    out = [headline(res)]
+def render_text(res: Result, color: bool = False) -> str:
+    """The report for a terminal; ``color`` adds ANSI colours and changes nothing else."""
+    paint = _ansi if color else _plain
+    head = headline(res)
+    out = [paint("ac-drift:", "accent") + head[len("ac-drift:"):]]
     for ch in res.changes:
         out.append("")
-        out.append(f"{ch.label}  {_status(ch)}")
+        out.append(f"{paint(ch.label, 'accent')}  {paint(_status(ch), 'muted')}")
         if ch.old:
-            out.append(f"  - {ch.old.text}")
+            out.append(f"  {paint(f'- {ch.old.text}', 'del')}")
         if ch.new:
-            out.append(f"  + {ch.new.text}")
+            out.append(f"  {paint(f'+ {ch.new.text}', 'add')}")
         diff = _diff_summary(ch)
         if diff:
-            out.append(f"  diff: {'  '.join(diff)}")
+            out.append(f"  {paint('diff:', 'muted')} {paint('  '.join(diff), 'accent')}")
         for f in ch.findings:
-            out.append(f"  {f.confidence.upper():<7} {f.path}:{f.line}  {f.test}")
+            level = f.confidence.upper()
+            out.append(f"  {paint(level, f.confidence)}{' ' * (7 - len(level))} {f.path}:{f.line}  {f.test}")
             for hit in f.hits:
-                out += [f"          {x}" for x in _hit_text(hit)]
+                out += [f"          {x}" for x in _hit_text(hit, paint)]
         if ch.old and not ch.findings and (
                 ch.removed_numbers or ch.removed_strings or ch.removed_words or ch.meaning):
-            out.append("  no test seems to assert the old wording")
+            out.append(f"  {paint('no test seems to assert the old wording', 'muted')}")
         if ch.untested:
-            out.append(f"  untested: {', '.join(ch.untested)} (no test uses this yet)")
+            untested = f"untested: {', '.join(ch.untested)} (no test uses this yet)"
+            out.append(f"  {paint(untested, 'medium')}")
     if res.changes and res.unchanged:
         out.append("")
         out.append(f"{_plural(res.unchanged, 'criterion')} unchanged.".replace("criterions", "criteria"))

@@ -97,6 +97,7 @@ ac-drift --ac docs/checkout.md --base origin/main --fail-on medium
 | `--issue-old all\|previous\|first\|DATE` | which earlier version of the issue to compare with (default `all`) |
 | `--section HEADING` | only read the part under this heading |
 | `--format text\|md\|json` | output format |
+| `--color auto\|always\|never` | colour the text report (default `auto`: in a terminal, unless `NO_COLOR` is set) |
 | `--min-confidence low\|medium\|high` | hide weaker findings (default `medium`) |
 | `--fail-on never\|low\|medium\|high` | exit 1 when a finding reaches this level |
 | `--include GLOB` / `--exclude GLOB` | override which files count as tests |
@@ -233,7 +234,7 @@ Or copy [`skills/ac-drift`](skills/ac-drift) into `.claude/skills/`.
 python -m unittest discover -s tests -t .
 python -m ac_drift examples/shipping/ac/v1.md examples/shipping/ac/v2.md --repo examples/shipping
 python benchmark/run.py    # labelled cases: what is found, missed and wrongly reported
-python docs/make_demo.py   # regenerate docs/demo.svg after changing the report
+python docs/make_demo.py   # regenerate docs/demo.svg after changing the report or its colours
 ```
 
 Issues and pull requests are welcome, especially test-framework layouts it splits badly and
