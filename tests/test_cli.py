@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import unittest.mock
 
 from ac_drift import cli
 from ac_drift.cli import main
@@ -40,6 +41,33 @@ class CliTests(unittest.TestCase):
     def test_min_confidence_filter(self):
         _, out = run(V1, V2, "--repo", DEMO, "--min-confidence", "high", "-f", "json")
         self.assertEqual(json.loads(out)["summary"]["findings"], 2)
+
+    def test_color(self):
+        self.assertIn("\x1b[", run(V1, V2, "--repo", DEMO, "--color", "always")[1])
+        self.assertNotIn("\x1b[", run(V1, V2, "--repo", DEMO, "--color", "never")[1])
+        self.assertNotIn("\x1b[", run(V1, V2, "--repo", DEMO)[1])  # auto, and the output is not a terminal
+        self.assertNotIn("\x1b[", run(V1, V2, "--repo", DEMO, "--color", "always", "-f", "md")[1])
+        self.assertNotIn("\x1b[", run(V1, V2, "--repo", DEMO, "--color", "always", "-f", "json")[1])
+
+    def test_color_auto_follows_the_terminal_and_environment(self):
+        class Tty(io.StringIO):
+            def isatty(self):
+                return True
+
+        cases = [({}, Tty(), True), ({}, io.StringIO(), False), ({"NO_COLOR": "1"}, Tty(), False),
+                 ({"TERM": "dumb"}, Tty(), False), ({"FORCE_COLOR": "1"}, io.StringIO(), True),
+                 ({"NO_COLOR": ""}, Tty(), True)]
+        for env, stream, want in cases:
+            with unittest.mock.patch.dict(os.environ, env, clear=False), \
+                    unittest.mock.patch.object(cli.sys, "platform", "linux"):
+                for name in ("NO_COLOR", "FORCE_COLOR", "TERM"):
+                    if name not in env:
+                        os.environ.pop(name, None)
+                self.assertEqual(cli.use_color("auto", stream), want, env)
+        self.assertTrue(cli.use_color("always", io.StringIO()))
+        with unittest.mock.patch.dict(os.environ, {"NO_COLOR": "1"}):
+            self.assertTrue(cli.use_color("always", io.StringIO()))  # the flag wins over NO_COLOR
+        self.assertFalse(cli.use_color("never", Tty()))
 
     def test_input_errors_exit_2(self):
         for args in ([V1, "missing.md"], ["--ac", "no/such/file.md"], [V1, V2, "--glossary", "missing.json"],

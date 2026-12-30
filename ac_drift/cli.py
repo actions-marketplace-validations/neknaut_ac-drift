@@ -7,7 +7,7 @@ import json
 import os
 import subprocess
 import sys
-from typing import List, Optional, Tuple
+from typing import List, Optional, TextIO, Tuple
 
 from . import __version__
 from .analyze import CONFIDENCE, analyze_history
@@ -35,6 +35,37 @@ def _read(path: str) -> str:
     except OSError as exc:
         raise InputError(f"cannot read {path}: {exc.strerror or exc}") from None
     return _decode(data, path)
+
+
+def _windows_ansi() -> bool:
+    """Ask the Windows console to understand ANSI colours. False if it cannot."""
+    try:
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        handle = kernel32.GetStdHandle(-11)  # standard output
+        mode = ctypes.c_uint32()
+        if not kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+            return False
+        return bool(kernel32.SetConsoleMode(handle, mode.value | 0x0004))  # ENABLE_VIRTUAL_TERMINAL_PROCESSING
+    except (AttributeError, ImportError, OSError):
+        return False
+
+
+def use_color(choice: str, stream: TextIO) -> bool:
+    """--color: always, never, or auto (a terminal, unless NO_COLOR is set or TERM is dumb; FORCE_COLOR forces it)."""
+    if choice != "auto":
+        if choice == "always" and sys.platform == "win32":
+            _windows_ansi()
+        return choice == "always"
+    if os.environ.get("NO_COLOR"):
+        return False
+    if os.environ.get("FORCE_COLOR"):
+        return True
+    isatty = getattr(stream, "isatty", None)
+    if not (isatty and isatty()) or os.environ.get("TERM") == "dumb":
+        return False
+    return sys.platform != "win32" or _windows_ansi()
 
 
 def _git(args: List[str], cwd: str) -> subprocess.CompletedProcess:
@@ -91,6 +122,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--exclude", action="append", default=[], metavar="GLOB", help="skip these files (repeatable)")
     p.add_argument("--glossary", metavar="JSON", help='extra word mappings, e.g. {"đơn hàng": "order"}')
     p.add_argument("--format", "-f", choices=["text", "md", "json"], default="text")
+    p.add_argument("--color", choices=["auto", "always", "never"], default="auto",
+                   help="colour the text report (default: auto, in a terminal unless NO_COLOR is set)")
     p.add_argument("--min-confidence", choices=["low", "medium", "high"], default="medium",
                    help="hide weaker findings (default: medium)")
     p.add_argument("--fail-on", choices=["never", "low", "medium", "high"], default="never",
@@ -170,8 +203,10 @@ def _run(parser: argparse.ArgumentParser, args: argparse.Namespace, old_texts: L
     result = analyze_history(old_texts, new_text, args.repo, include=args.include, exclude=args.exclude,
                              glossary=glossary, min_confidence=min_confidence)
 
-    render = {"text": render_text, "md": render_markdown, "json": render_json}[args.format]
-    sys.stdout.write(render(result))
+    if args.format == "text":
+        sys.stdout.write(render_text(result, color=use_color(args.color, sys.stdout)))
+    else:
+        sys.stdout.write({"md": render_markdown, "json": render_json}[args.format](result))
 
     if args.fail_on != "never":
         floor = CONFIDENCE[args.fail_on]

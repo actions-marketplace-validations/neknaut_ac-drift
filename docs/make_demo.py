@@ -1,7 +1,7 @@
 """Render docs/demo.svg: an animated terminal running ac-drift on examples/shipping.
 
-The output is produced by running the real tool, so regenerate after changing the
-report format:
+The output, colours included, is produced by running the real tool with --color always,
+so regenerate after changing the report format or its colours:
 
     python docs/make_demo.py
 """
@@ -14,6 +14,10 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from ac_drift.report import STYLES, strip_ansi  # noqa: E402
+
 DEMO = os.path.join(ROOT, "examples", "shipping")
 OUT = os.path.join(ROOT, "docs", "demo.svg")
 COMMAND = "ac-drift ac/v1.md ac/v2.md --repo ."
@@ -27,41 +31,31 @@ OUTPUT_START_GAP, LINE_GAP = 0.5, 0.06
 
 COLORS = {
     "fg": "#d6deeb", "muted": "#7f8ea3", "prompt": "#82aaff", "high": "#ff6b6b",
-    "medium": "#ffcb6b", "add": "#addb67", "del": "#ef6f6c", "accent": "#7fdbca", "bg": "#011627",
+    "medium": "#ffcb6b", "low": "#82aaff", "add": "#addb67", "del": "#ef6f6c", "accent": "#7fdbca", "bg": "#011627",
 }
+ROLE_OF = {code: role for role, code in STYLES.items()}  # ANSI code -> colour role
+ANSI_RE = re.compile(r"\x1b\[([0-9;]*)m")
 
 
 def run() -> list:
     env = dict(os.environ, PYTHONPATH=ROOT, PYTHONIOENCODING="utf-8")
-    out = subprocess.run([sys.executable, "-m", "ac_drift", *COMMAND.split()[1:]], cwd=DEMO,
+    out = subprocess.run([sys.executable, "-m", "ac_drift", *COMMAND.split()[1:], "--color", "always"], cwd=DEMO,
                          capture_output=True, text=True, encoding="utf-8", env=env, check=True)
     return out.stdout.rstrip("\n").splitlines()
 
 
 def spans(line: str) -> str:
-    """Colour one output line with <tspan>s."""
-    esc = html.escape
-    rules = [
-        (r"^(\s*)(HIGH)(\s.*)$", ["fg", "high", "fg"]),
-        (r"^(\s*)(MEDIUM)(\s.*)$", ["fg", "medium", "fg"]),
-        (r"^(\s*)(- .*)$", ["fg", "del"]),
-        (r"^(\s*)(\+ .*)$", ["fg", "add"]),
-        (r"^(\s*)(diff:)(.*)$", ["fg", "muted", "accent"]),
-        (r"^(\s*)(untested:.*)$", ["fg", "medium"]),
-        (r"^(\s*\d+ \|)(.*)$", ["muted", "fg"]),
-        (r"^(\s*\|)(.*)$", ["muted", "add"]),
-        (r"^(AC\d+)(\s+.*)$", ["accent", "muted"]),
-        (r"^(ac-drift:)(.*)$", ["accent", "fg"]),
-    ]
-    for pattern, colors in rules:
-        m = re.match(pattern, line)
-        if m:
-            return "".join(f'<tspan fill="{COLORS[c]}">{esc(g)}</tspan>' for g, c in zip(m.groups(), colors) if g)
-    return f'<tspan fill="{COLORS["fg"]}">{esc(line)}</tspan>'
+    """Turn one line of ANSI-coloured output into <tspan>s."""
+    parts, role, pos = [], "fg", 0
+    for m in ANSI_RE.finditer(line):
+        parts.append((line[pos:m.start()], role))
+        role, pos = ROLE_OF.get(m.group(1), "fg"), m.end()
+    parts.append((line[pos:], role))
+    return "".join(f'<tspan fill="{COLORS[r]}">{html.escape(text)}</tspan>' for text, r in parts if text)
 
 
 def render(lines: list) -> str:
-    cols = max(len(COMMAND) + 2, *(len(l) for l in lines))
+    cols = max(len(COMMAND) + 2, *(len(strip_ansi(l)) for l in lines))
     width = round(cols * CHAR + 2 * PAD_X)
     height = PAD_TOP + (len(lines) + 1) * LINE + PAD_BOTTOM
     typed_end = TYPE_START + len(COMMAND) * TYPE_SPEED
@@ -84,7 +78,7 @@ def render(lines: list) -> str:
     ]
     start = typed_end + OUTPUT_START_GAP
     for i, line in enumerate(lines):
-        if not line.strip():
+        if not strip_ansi(line).strip():
             continue
         y = y0 + (i + 1) * LINE
         begin = start + i * LINE_GAP

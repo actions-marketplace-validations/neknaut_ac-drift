@@ -6,6 +6,16 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The text report is coloured in a terminal: HIGH in red, MEDIUM in yellow, the old criterion
+  in red and the new one in green, suggested values in green, untested values in yellow.
+  `--color auto|always|never` (default `auto`) controls it; `auto` colours only a terminal and
+  follows `NO_COLOR`, `FORCE_COLOR` and `TERM=dumb`. On Windows the console is switched to ANSI
+  mode first. Plain, Markdown and JSON output are unchanged.
+- `docs/demo.svg` is drawn from the real coloured output, so the picture in the README shows
+  what the terminal shows.
+
 ## [0.5.0] - 2026-12-28
 
 ### Added

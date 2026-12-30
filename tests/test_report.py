@@ -3,7 +3,17 @@ import tempfile
 import unittest
 
 from ac_drift import analyze, analyze_history
-from ac_drift.report import fit, render_markdown
+from ac_drift.report import fit, render_markdown, render_text, strip_ansi
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEMO = os.path.join(ROOT, "examples", "shipping")
+
+
+def demo_result():
+    def read(name):
+        with open(os.path.join(DEMO, "ac", name), encoding="utf-8") as fh:
+            return fh.read()
+    return analyze(read("v1.md"), read("v2.md"), DEMO)
 
 
 class ReportTests(unittest.TestCase):
@@ -21,7 +31,19 @@ class ReportTests(unittest.TestCase):
         self.assertNotIn("@acme", md)
         self.assertNotIn("<img>", md)
 
-    def test_fit(self):
+    def test_colour_only_adds_escape_codes(self):
+        res = demo_result()
+        plain, coloured = render_text(res), render_text(res, color=True)
+        self.assertNotIn("\x1b[", plain)
+        self.assertEqual(strip_ansi(coloured), plain)
+        self.assertIn("\x1b[1;31mHIGH\x1b[0m", coloured)
+        self.assertIn("\x1b[33mMEDIUM\x1b[0m", coloured)
+        self.assertIn("\x1b[31m- Orders from $50 get free shipping.\x1b[0m", coloured)
+        self.assertIn("\x1b[32m+ Orders from $35 get free shipping.\x1b[0m", coloured)
+        self.assertIn("\x1b[32m50 → 35\x1b[0m", coloured)
+        for line in coloured.splitlines():  # every line ends with its colours reset
+            self.assertEqual(line.count("\x1b[0m"), line.count("\x1b[") - line.count("\x1b[0m"), line)
+
         self.assertEqual(fit("short", 100), "short")
         cut = fit("line\n" * 1000, 500)
         self.assertLessEqual(len(cut), 500)
