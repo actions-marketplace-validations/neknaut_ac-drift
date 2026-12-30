@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import unittest.mock
 
 from ac_drift import cli
 from ac_drift.cli import main
@@ -40,6 +41,18 @@ class CliTests(unittest.TestCase):
     def test_min_confidence_filter(self):
         _, out = run(V1, V2, "--repo", DEMO, "--min-confidence", "high", "-f", "json")
         self.assertEqual(json.loads(out)["summary"]["findings"], 2)
+
+    def test_criteria_from_standard_input(self):
+        with open(V1, "rb") as fh:
+            stdin = io.TextIOWrapper(io.BytesIO(fh.read()), encoding="utf-8")
+        with unittest.mock.patch("sys.stdin", stdin):
+            code, out = run("-", V2, "--repo", DEMO)
+        self.assertEqual(code, 0)
+        self.assertIn("test_free_shipping_at_threshold", out)
+        with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as cm:
+            main(["-", "-", "--repo", DEMO])
+        self.assertEqual(cm.exception.code, 2)
+        self.assertIn("standard input", err.getvalue())
 
     def test_input_errors_exit_2(self):
         for args in ([V1, "missing.md"], ["--ac", "no/such/file.md"], [V1, V2, "--glossary", "missing.json"],

@@ -71,6 +71,9 @@ pip install git+https://github.com/neknaut/ac-drift
 # two files
 ac-drift story-old.md story-new.md --repo .
 
+# old version from standard input
+git show main:docs/checkout.md | ac-drift - docs/checkout.md
+
 # an AC file tracked in git: compare the base branch with your working tree
 ac-drift --ac docs/stories/checkout.md --base origin/main
 
@@ -122,6 +125,8 @@ inserting a criterion and renumbering the rest is fine. If the document has an "
 | `30 minutes` → `30 seconds` | `1800` → suggests `30` | value |
 | `can …` → `cannot …`, `at least 18` → `over 18` | tests on the same subject | meaning |
 | `$1,500` | `FREE_FROM = 1_500`, used in the test or imported from a test helper | value |
+| `$50` | a row `{50, 0},` in a table-driven test | value |
+| `$50` | a pytest fixture `return order(total=50)`, in the file or a `conftest.py` | value |
 | `Guests can check out` | `test_anonymous_purchase` | word |
 | a condition added: `… on their first order` | tests of the old, wider rule | meaning |
 | numbers in messages | `'Free shipping over $1.5k'` → suggests `$1k` | value |
@@ -214,8 +219,8 @@ Or copy [`skills/ac-drift`](skills/ac-drift) into `.claude/skills/`.
 
 ## Limits
 
-- It matches literals and words. It does not run or understand your code. Constants are
-  followed within test files, not through values computed by functions or fixtures.
+- It matches literals and words. It does not run or understand your code. Constants and
+  pytest fixtures are followed within test files, not through values computed by functions.
 - Common synonyms are built in (guest = anonymous, checkout = purchase, cart = basket …). If
   your code uses its own words, map them with `--glossary`, or let the skill look for them.
 - A rewrite with no numbers, strings or distinctive words in common gives little to match.

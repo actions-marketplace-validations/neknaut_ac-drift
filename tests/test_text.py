@@ -81,6 +81,12 @@ class NumberTests(unittest.TestCase):
         self.assertEqual(parse_numbers("30%")[0].label, "30%")
         self.assertEqual(parse_numbers("500.000đ")[0].label, "500,000")
 
+    def test_label_keeps_plain_digits(self):
+        self.assertEqual([n.label for n in parse_numbers("The promotion ends on 2026-12-31.")], ["2026", "12", "31"])
+        self.assertEqual(parse_numbers("Orders from 1500 ship free.")[0].label, "1500")
+        self.assertEqual(parse_numbers("Orders from $1,500 ship free.")[0].label, "1,500")
+        self.assertEqual(parse_numbers("Transfers above 10k need approval.")[0].label, "10,000")
+
 
 class FormatLikeTests(unittest.TestCase):
     def test_keeps_style(self):
