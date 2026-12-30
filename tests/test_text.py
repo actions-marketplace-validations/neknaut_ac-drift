@@ -159,3 +159,29 @@ class LexiconTests(unittest.TestCase):
         self.assertEqual(lex.keywords("test_guestCheckOut"), {"guest", "checkout"})
         self.assertEqual(lex.keywords("signed-in, log_in, logging in"), {"login"})
         self.assertEqual(lex.keywords("sign up, sign out"), {"register", "logout"})
+
+
+class UnitParsingTests(unittest.TestCase):
+    def test_time_of_day(self):
+        self.assertEqual([(n.label, n.value) for n in parse_numbers("open from 9:30am until 6 pm")],
+                         [("9:30", 9.5), ("18:00", 18.0)])
+        self.assertEqual(parse_numbers("12 am")[0].value, 0)
+        self.assertIn((1080, 60.0), parse_numbers("6 pm")[0].alts)  # minutes after midnight
+        # 23:50 in a timestamp is a time, not the numbers 23 and 50
+        self.assertEqual([n.label for n in parse_numbers("Fri, 23 Oct 2026 23:50:00 +0700")], ["23", "2026", "23:50", "0700"])
+        self.assertEqual([n.label for n in parse_numbers("ratio 16:9")], ["16", "9"])
+
+    def test_sizes(self):
+        mb = parse_numbers("up to 5 MB")[0]
+        self.assertEqual(mb.label, "5 MB")
+        self.assertTrue({5 * 1024 ** 2, 5_000_000, 5120} <= {alt for alt, _ in mb.alts})
+        self.assertEqual(parse_numbers("512 MB")[0].convert(1.0, parse_numbers("1 GB")[0]), 1024)
+
+    def test_weeks_in_days(self):
+        self.assertIn((14.0, 7.0), parse_numbers("2 weeks")[0].alts)
+
+    def test_products_in_code(self):
+        self.assertEqual(code_literals("x = 30*60  # half an hour", "#")[0][0], ("30 * 60", 1800.0))
+        self.assertEqual(code_literals("y = a * 2", "#")[0], [("2", 2.0)])
+        self.assertEqual(format_like("5 * 1024 * 1024", 10 * 1024 ** 2), "10 * 1024 * 1024")
+        self.assertEqual(format_like("30 * 60", 1000), "1000")

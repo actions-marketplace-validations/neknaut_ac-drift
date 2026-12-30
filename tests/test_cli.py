@@ -107,6 +107,36 @@ class CliTests(unittest.TestCase):
         self.assertEqual(cm.exception.code, 2)
 
     @unittest.skipIf(shutil.which("git") is None, "git not installed")
+    def test_shallow_clone_fetches_the_old_version(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            origin, clone = os.path.join(tmp, "origin"), os.path.join(tmp, "clone")
+
+            def git(*a, cwd=origin):
+                return subprocess.run(["git", *a], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+
+            os.makedirs(origin)
+            git("init", "-q")
+            git("config", "user.email", "t@example.com")
+            git("config", "user.name", "t")
+            shutil.copytree(os.path.join(DEMO, "tests"), os.path.join(origin, "tests"))
+            shutil.copy(V1, os.path.join(origin, "story.md"))
+            git("add", ".")
+            git("commit", "-qm", "v1")
+            base = git("rev-parse", "HEAD")
+            shutil.copy(V2, os.path.join(origin, "story.md"))
+            git("commit", "-qam", "v2")
+            url = "file:///" + origin.replace(os.sep, "/").lstrip("/")  # file:///tmp/x, file:///C:/x
+            for ref in ("HEAD~1", base):
+                shutil.rmtree(clone, ignore_errors=True)
+                git("clone", "-q", "--depth", "1", url, clone, cwd=tmp)
+                code, out = run("--ac", os.path.join(clone, "story.md"), "--base", ref, "--repo", clone, "-f", "json")
+                self.assertEqual(json.loads(out)["summary"]["high"], 2, ref)
+            with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as cm:
+                main(["--ac", os.path.join(clone, "story.md"), "--base", "0" * 40, "--repo", clone])
+            self.assertEqual(cm.exception.code, 2)
+            self.assertIn("shallow clone", err.getvalue())
+
+    @unittest.skipIf(shutil.which("git") is None, "git not installed")
     def test_git_mode(self):
         with tempfile.TemporaryDirectory() as tmp:
             def git(*a):

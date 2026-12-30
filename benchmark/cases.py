@@ -399,6 +399,96 @@ func TestPaymentRetries(t *testing.T) {
 	}
 }
 """}, ["TestShippingFee"]),
+    Case("value set up in setUp",
+         "- Orders from $50 get free shipping.", "- Orders from $35 get free shipping.",
+         {"tests/test_shipping.py": """
+import unittest
+
+class ShippingTest(unittest.TestCase):
+    def setUp(self):
+        self.big_cart = Cart()
+        self.big_cart.add(Item(price=50))
+        self.client = ApiClient(timeout=50)
+
+    def test_free_shipping_for_big_cart(self):
+        self.assertEqual(self.big_cart.shipping_fee(), 0)
+
+    def test_shipping_quote_endpoint(self):
+        self.assertEqual(self.client.get('/shipping/quote').status, 200)
+"""}, ["test_free_shipping_for_big_cart"]),
+    Case("value in a helper function",
+         "- Orders from $50 get free shipping.", "- Orders from $35 get free shipping.",
+         {"tests/factories.py": """
+def make_cart(total=50):
+    return Cart(total=total)
+
+def make_user(age=50):
+    return User(age=age)
+""", "tests/test_shipping.py": """
+from tests.factories import make_cart, make_user
+
+def test_free_shipping_on_default_cart():
+    assert make_cart().shipping_fee() == 0
+
+def test_user_can_order():
+    assert make_user().can_order()
+"""}, ["test_free_shipping_on_default_cart"]),
+    Case("Jest beforeEach and an it.each table",
+         "- Orders from $50 get free shipping.", "- Orders from $35 get free shipping.",
+         {"tests/shipping.test.js": """
+let cart;
+beforeEach(() => {
+  cart = new Cart({ total: 50 });
+});
+
+test('big cart ships free', () => {
+  expect(cart.shippingFee()).toBe(0);
+});
+
+it.each`
+  total | fee
+  ${50} | ${0}
+  ${49} | ${5}
+`('fee for $total', ({ total, fee }) => {
+  expect(shippingFee(total)).toBe(fee);
+});
+
+test('orders list', () => {
+  expect(listOrders({ pageSize: 20 }).length).toBe(20);
+});
+"""}, ["big cart ships free", "fee for $total"]),
+    Case("duration counted in another unit",
+         "- Returns are accepted within 2 weeks.", "- Returns are accepted within 30 days.",
+         {"tests/test_returns.py": """
+def test_return_window_in_days():
+    assert RETURN_WINDOW_DAYS == 14
+
+def test_upload_limit():
+    assert MAX_UPLOAD_MB == 14
+
+def test_cart_has_two_items():
+    assert len(cart.items) == 2
+"""}, ["test_return_window_in_days"]),
+    Case("size written as a product",
+         "- Uploads up to 5 MB are accepted.", "- Uploads up to 10 MB are accepted.",
+         {"tests/test_uploads.py": """
+def test_upload_limit_in_bytes():
+    assert MAX_UPLOAD_BYTES == 5 * 1024 * 1024
+
+def test_thumbnail_width():
+    assert thumbnail(width=5).ok
+"""}, ["test_upload_limit_in_bytes"]),
+    Case("closing time of day",
+         "- Support chat is open until 6 pm.", "- Support chat is open until 8 pm.",
+         {"tests/test_support.py": """
+from datetime import time
+
+def test_support_chat_closes():
+    assert support_chat.closes_at() == time(18, 0)
+
+def test_support_chat_retries():
+    assert support_chat.retries == 6
+"""}, ["test_support_chat_closes"]),
     Case("value in a pytest fixture",
          "- Orders from $50 get free shipping.", "- Orders from $35 get free shipping.",
          {"tests/conftest.py": """

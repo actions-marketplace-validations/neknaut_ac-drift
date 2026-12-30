@@ -8,7 +8,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple
 from .criteria import Criterion, is_unchanged, pair_criteria, parse_criteria
 from .scan import Unit, collect_units
 from .text import (Lexicon, Num, close, comparisons, contains_phrase, fold, format_like, is_int, negations,
-                   parse_numbers, quoted_strings, stem, without_numbers)
+                   UNIT_WORDS, counted_in, parse_numbers, quoted_strings, split_camel, stem, without_numbers)
 
 CONFIDENCE = {"low": 1, "medium": 2, "high": 3}
 
@@ -27,6 +27,13 @@ HIGH, MEDIUM, LOW = 6, 4, 2
 _PASSES = re.compile(r"\b(?:true|True|TRUE|toBeTruthy|assertTrue|be_truthy|isTrue)\b")
 _FAILS = re.compile(r"\b(?:false|False|FALSE|toBeFalsy|assertFalse|be_falsey|isFalse|refute)\b"
                     r"|\bassert\s+not\b|\bassert\s*!|\.not\.")
+# A literal bound to a name (age=50, pageSize: 50, "timeout": 50) is about that name. These
+# names measure something other than a business rule unless the criterion uses them too.
+OTHER_QUANTITIES = {stem(w) for w in """age year port id page per width height offset index version retry retries
+    attempt attempts seed worker workers thread threads status code priority concurrency level""".split()}
+TIME_NAMES = {stem(w) for w in "timeout delay ttl interval sleep wait ms millis seconds secs backoff poll".split()}
+UNIT_STEMS = {stem(w) for w in UNIT_WORDS}
+_BOUND_NAME = r"([A-Za-z_]\w*)[\"']?\s*[=:]\s*"
 _BOOL_ARGUMENT = re.compile(r"\w\s*[=:]\s*(?:true|false|True|False)\b")  # gift=False, {express: true}
 _RULES: Dict[str, Callable[[float, float], bool]] = {
     "at least": lambda x, limit: x >= limit,
@@ -166,8 +173,10 @@ def _diff(old: Optional[Criterion], new: Optional[Criterion], all_new_numbers: L
     in_strings = set()
     for s in os_:
         in_strings |= lex.keywords(s)
-    ch.removed_words = sorted((okw - nkw) - all_new_words - in_strings)
-    ch.added_words = sorted(nkw - okw)
+    # "2 weeks" -> "30 days": the unit changed with the number, it is not a removed word.
+    units = {stem(n.unit) for n in ch.removed_numbers + ch.added_numbers if n.unit not in ("", "%", "clock")}
+    ch.removed_words = sorted((okw - nkw) - all_new_words - in_strings - units)
+    ch.added_words = sorted(nkw - okw - units)
     ch.context = okw
     if old and new:
         _diff_meaning(ch, old.text, new.text)
@@ -224,6 +233,7 @@ class _Scorer:
         self.unit = unit
         self.hits: Dict[Tuple[int, str], Hit] = {}
         self.literal = 0
+        self.unit_words: Set[str] = set()  # RETURN_DAYS = 14 for "2 weeks": the name says the unit
         self.cap = LOW + 1  # raised by each hit to the highest score it can justify
         values = [v for ln in unit.lines for _, v in ln.nums] + [n.value for ln in unit.lines for n in ln.string_nums]
         values += [n.value for n in unit.name_nums]
@@ -244,7 +254,7 @@ class _Scorer:
                 setattr(first, name, f"{have}, {more}" if have else more)
 
     def number(self, line_no: int, code: str, shown: str, value: float, write: Callable[[float], str],
-               strong: bool, name: bool = False) -> None:
+               strong: bool, name: bool = False, linked: str = "") -> None:
         ch = self.ch
         m = _match(value, ch.removed_numbers)
         if not m:
@@ -254,6 +264,11 @@ class _Scorer:
         old, new = ch.removed_numbers[idx], ch.number_map.get(idx)
         if not name and _follows_new_rule(ch, old, new, value, factor, code):
             return
+        if not name and _bound_elsewhere(ch, old, shown, code + "\n" + linked):
+            return
+        said = self.unit.tokens & UNIT_STEMS if old.kind in ("time", "size") and not name else set()
+        if said and not said & {stem(w) for w in counted_in(old, factor)}:
+            return  # TTL_SECONDS == 30 is not "30 minutes"; MAX_UPLOAD_MB == 14 is not 2 weeks
         is_new = [d for n in ch.added_numbers for alt, _ in n.alts for d in (0.0, 1.0, -1.0) if close(value, alt + d)]
         if delta and is_new:
             return  # 19 is next to the old 18, but it is also the new limit
@@ -266,12 +281,13 @@ class _Scorer:
         cap = 99
         ambiguous = 0.0 in is_new  # "30 minutes" -> "30 seconds": a bare 30 fits both
         doubtful = ambiguous or idx in self.updated
-        if old.weak or idx in ch.elsewhere or doubtful:
+        if (old.weak and abs(value) < 10) or idx in ch.elsewhere or doubtful:  # 2 weeks as 14 days is not small
             weight = max(1, weight // 2)
         if doubtful:
             cap = HIGH - 1
         if idx in self.updated and is_new and not ambiguous:
             cap = MEDIUM - 1  # 18 -> 19: a test with both checks 18 as the value just below
+        self.unit_words |= {stem(w) for w in counted_in(old, factor)} & self.unit.tokens
         target = old.convert(factor, new) if new is not None else None
         suggest = f"{shown} → {write(target + delta)}" if target is not None and not ambiguous else None
         self.add(Hit(line_no, kind, code.strip()[:200], old.label, suggest), weight, cap)
@@ -306,7 +322,8 @@ class _Scorer:
         if ch.removed_numbers or ch.removed_strings or ch.kept_numbers:
             for ln in unit.lines:
                 for raw, value in ln.nums:
-                    self.number(ln.no, ln.shown, raw, value, lambda v, r=raw: format_like(r, v), ln.strong)
+                    self.number(ln.no, ln.shown, raw, value, lambda v, r=raw: format_like(r, v), ln.strong,
+                                linked=ln.linked)
                 for n in ln.string_nums:
                     self.number(ln.no, ln.shown, n.text, n.value, n.written, ln.strong)
                 for raw, folded in ln.strings:
@@ -320,7 +337,7 @@ class _Scorer:
         in_name = sorted(removed & unit.name_tokens)
         in_body = sorted((removed & unit.tokens) - set(in_name))
         words = min(2 * len(in_name), 4) + min(len(in_body), 2)
-        ctx = sorted(ch.context & unit.tokens)
+        ctx = sorted((ch.context & unit.tokens) | self.unit_words)
 
         meaning = 0
         if literal == 0 and (words == 0 or len(ctx) < 2):
@@ -364,6 +381,27 @@ class _Scorer:
         else:
             return None
         return Finding(unit.path, unit.name, unit.start, unit.end, score, conf, hits, ctx)
+
+
+def _bound_elsewhere(ch: Change, old: Num, raw: str, code: str) -> bool:
+    """``User(age=50)`` against "orders from $50": the 50 is an age, not an amount.
+
+    Only when every occurrence of the value is bound to such a name, the name is not one of the
+    criterion's words, and the criterion's number has a unit the name cannot have: a money amount,
+    a percentage or a duration. "Riders less than 30" has no unit, so ``age=30`` still counts.
+    """
+    dim = (old.kind if old.kind in ("%", "time", "size")
+           else "money" if any(factor == 100 for _, factor in old.alts) else "")
+    names = [m.group(1) for m in re.finditer(_BOUND_NAME + re.escape(raw) + r"(?![\w.])", code)]
+    if not names or len(names) < len(re.findall(r"(?<![\w.])" + re.escape(raw) + r"(?![\w.])", code)):
+        return False
+    criterion = ch.context | set(ch.removed_words) | set(ch.added_words)
+    unlike = OTHER_QUANTITIES if dim == "time" else OTHER_QUANTITIES | TIME_NAMES if dim else TIME_NAMES
+    for name in names:
+        words = {stem(w) for w in split_camel(name).replace("_", " ").lower().split()}
+        if words & criterion or not words & unlike:
+            return False
+    return True
 
 
 def _score(ch: Change, unit: Unit) -> Optional[Finding]:

@@ -36,17 +36,22 @@ Some rules change without losing a value. ac-drift also notes:
 ## 2. Tests
 
 Test files are found by name (`test_*.py`, `*_test.go`, `*.test.ts`, `*Test.java`,
-`*_spec.rb`, `*.feature` …) or by folder (`tests/`, `spec/`, `__tests__/` …).
+`*_spec.rb`, `*_test.exs`, `*_test.cc`, `*.feature` …) or by folder (`tests/`, `spec/`, `__tests__/` …).
+Rust source files are read when they hold a `#[cfg(test)]` module, and then only that module.
+Test data counts too: JSON, YAML, CSV, TSV and TOML files in a `fixtures/`, `testdata/` or
+`cases/` folder, and Jest snapshots in `__snapshots__/`, each as one unit named "(data) file".
 `--include` and `--exclude` override this.
 
 Each file is split into individual tests: Python `def test_*` (with decorators such as
 `@pytest.mark.parametrize`), JavaScript, Dart, Pest, ScalaTest and Kotest `it`/`test` calls,
 Go `func Test*`, methods annotated with `@Test`, `[Fact]`, `#[test]` and similar, RSpec
-`it … do`, and Gherkin scenarios.
+`it … do`, Elixir `test "…" do`, Spock `def "…"()`, GoogleTest `TEST(…)` and Catch2
+`TEST_CASE(…)`, Jest/Vitest `it.each` tables, and Gherkin scenarios.
 Lines outside any test form one extra unit, "(module level)", for shared constants and
 fixtures. `conftest.py` files are scanned too, wherever they are.
 
-For every line it extracts numeric literals (`1_500`, `1.5e3`, `1500L`), string literals,
+For every line it extracts numeric literals (`1_500`, `1.5e3`, `1500L`), products of literals
+(`30 * 60`, `5 * 1024 * 1024`), string literals,
 and numbers written inside strings (`'Free shipping over $1.5k'`). A line is *strong* when
 it is an assertion (`assert`, `expect`, `toBe`, `assertEquals`, `t.Errorf` …) or test data
 (decorators, annotations, Gherkin `Then` steps and tables, and rows of a table-driven test
@@ -61,6 +66,15 @@ product code are not: they change together with the code.
 pytest fixtures are followed the same way: the values in a `@pytest.fixture` (its body and
 `params=[…]`) count at the tests that take the fixture as a parameter, in the same file or
 below the `conftest.py` that defines it. `@pytest.fixture(name="…")` is understood.
+
+Setup code is followed per variable: `self.cart = Cart(total=50)` in `setUp` (or
+`setup_method`, Jest/Mocha `beforeEach`/`beforeAll`, JUnit `@BeforeEach`/`@Before`, NUnit
+`[SetUp]`, RSpec `before` and `let`) counts at the tests that use `cart`, and so do later lines
+in the setup such as `self.cart.add(Item(price=50))`. Helper functions outside the tests
+(`def make_cart(total=50)`, `const makeCart = (total = 50) => …`, `private Cart cartOf()`,
+`func newCart()`) count at the tests that call them, also when imported from another test file
+by name. A report line shows where the value came from: `[cart: setup line 5]`,
+`[make_cart: helper line 1]`.
 
 ## 3. Scoring
 
@@ -102,6 +116,19 @@ Totals map to confidence: **high** 6+, **medium** 4–5, **low** 2–3. Then thr
 
 The default `--min-confidence medium` hides low findings.
 
+### Units and names
+
+Durations, sizes and times of day are compared in every unit code uses: "2 weeks" also matches
+`14` (days), "5 MB" matches `5_242_880`, `5_000_000` and `5 * 1024 * 1024`, and "6 pm" matches
+`time(18, 0)` or `"18:00"`. When a name carries a unit (`RETURN_DAYS`, `TTL_MS`,
+`timeoutSeconds`), a value counted in that unit is stronger evidence, and one counted in another
+unit (`TTL_SECONDS == 30` for "30 minutes") does not count.
+
+A literal bound to a name (`age=50`, `pageSize: 50`, `"timeout": 50`) is about that name. When
+the criterion's number has a unit the name cannot have (an amount, a percentage, a duration, a
+size) and the criterion does not use the name's words, the literal does not count. "Riders
+less than 30 ride free" has no unit, so `fare(age=30)` still does.
+
 ## 4. Untested values
 
 For changed and added criteria, any new value or string that appears in no test at all is
@@ -109,8 +136,8 @@ listed as *untested*: the behaviour changed, and nothing checks the new version 
 
 ## What it cannot see
 
-- Values returned by functions or factories, and fixtures that are not pytest fixtures.
-- Expectations in snapshot files, fixtures in other formats, or mocks built elsewhere.
+- Values computed at run time, values from factories in product code, and mocks built elsewhere.
+- Data files outside a fixtures folder, and files over 200 KB (recordings, dumps).
 - A rewrite that shares no numbers, strings or distinctive words with the tests.
 
 The [Claude Code skill](../skills/ac-drift/SKILL.md) covers these by having an agent read
@@ -120,7 +147,7 @@ each flagged test and search for the rest.
 
 `python benchmark/run.py` runs ac-drift on small labelled cases in
 [`benchmark/cases.py`](../benchmark/cases.py) and lists every wrong report and every miss. At
-the default confidence it finds 30 of 30 stale tests with no wrong report over 34 cases. We
+the default confidence it finds 37 of 37 stale tests with no wrong report over 40 cases. We
 wrote these cases ourselves, many of them from bugs and gaps we then fixed, so read the numbers as a regression
 check and not as the accuracy to expect on your code. New cases, above all ones that fail, are
 welcome.

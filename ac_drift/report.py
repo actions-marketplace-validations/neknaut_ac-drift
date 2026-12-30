@@ -44,6 +44,10 @@ def headline(res: Result) -> str:
     return f"ac-drift: {what} · {tests} · scanned {_plural(res.files, 'file')}, {_plural(res.tests, 'test')}"
 
 
+NOTHING_SCANNED = ("no test files were found, so nothing was checked: point --repo at the project, "
+                   "or name your test files with --include")
+
+
 def _status(ch: Change) -> str:
     return f"{ch.status} in an earlier edit" if ch.earlier else ch.status
 
@@ -88,6 +92,8 @@ def render_text(res: Result, color: bool = False) -> str:
     paint = _ansi if color else _plain
     head = headline(res)
     out = [paint("ac-drift:", "accent") + head[len("ac-drift:"):]]
+    if res.changes and not res.files:
+        out.append(paint("warning: " + NOTHING_SCANNED, "medium"))
     for ch in res.changes:
         out.append("")
         out.append(f"{paint(ch.label, 'accent')}  {paint(_status(ch), 'muted')}")
@@ -103,7 +109,7 @@ def render_text(res: Result, color: bool = False) -> str:
             out.append(f"  {paint(level, f.confidence)}{' ' * (7 - len(level))} {f.path}:{f.line}  {f.test}")
             for hit in f.hits:
                 out += [f"          {x}" for x in _hit_text(hit, paint)]
-        if ch.old and not ch.findings and (
+        if ch.old and not ch.findings and res.files and (
                 ch.removed_numbers or ch.removed_strings or ch.removed_words or ch.meaning):
             out.append(f"  {paint('no test seems to assert the old wording', 'muted')}")
         if ch.untested:
@@ -147,6 +153,9 @@ def _place(path: str, line: int) -> str:
 
 def render_markdown(res: Result, title: str = "ac-drift", locate: Locate = _place) -> str:
     out = [f"## {title}", "", headline(res).replace("ac-drift: ", "")]
+    if res.changes and not res.files:
+        out += ["", "> [!WARNING]", "> No test files were found, so nothing was checked. Point `repo` (`--repo`) at the "
+                "folder with the tests, or name the test files with `--include`."]
     for ch in res.changes:
         out += ["", f"### {_prose(ch.label)} · {_status(ch)}"]
         if ch.old:

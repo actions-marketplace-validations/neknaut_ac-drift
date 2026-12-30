@@ -5,6 +5,7 @@ import argparse
 import codecs
 import json
 import os
+import re
 import subprocess
 import sys
 from typing import List, Optional, TextIO, Tuple
@@ -81,6 +82,30 @@ def _git(args: List[str], cwd: str) -> subprocess.CompletedProcess:
         raise InputError(f"cannot run git: {exc.strerror or exc}") from None
 
 
+def _has_commit(ref: str, folder: str) -> bool:
+    return _git(["rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"], folder).returncode == 0
+
+
+def _fetch_missing(ref: str, folder: str) -> bool:
+    """A shallow checkout (actions/checkout fetches one commit) may lack the old version: fetch
+    just that commit, or deepen the history for HEAD~N. True if something was fetched."""
+    shallow = _git(["rev-parse", "--is-shallow-repository"], folder)
+    if shallow.returncode != 0 or shallow.stdout.decode().strip() != "true":
+        return False
+    relative = re.fullmatch(r"HEAD(?:~(\d*)|(\^+))", ref)
+    if relative:
+        depth = int(relative.group(1) or 1) if relative.group(2) is None else len(relative.group(2))
+        args = ["fetch", "--no-tags", "--quiet", f"--deepen={depth}", "origin"]
+    elif re.fullmatch(r"[0-9a-f]{7,40}", ref):
+        args = ["fetch", "--no-tags", "--quiet", "--depth=1", "origin", ref]
+    elif ref.startswith("origin/") and re.fullmatch(r"[\w./-]+", ref):
+        branch = ref[len("origin/"):]
+        args = ["fetch", "--no-tags", "--quiet", "--depth=1", "origin", f"+{branch}:refs/remotes/origin/{branch}"]
+    else:
+        return False
+    return _git(args, folder).returncode == 0
+
+
 def git_show(ref: str, path: str) -> str:
     """File contents at ``ref``; empty if the file did not exist there yet."""
     abspath = os.path.abspath(path)
@@ -91,6 +116,13 @@ def git_show(ref: str, path: str) -> str:
     if prefix.returncode != 0:
         raise InputError(f"{path} is not inside a git repository")
     rel = prefix.stdout.decode().strip() + os.path.basename(abspath)
+    # A commit missing from a shallow clone looks like a file missing from the commit ("exists on
+    # disk, but not in ..."), so make sure the commit is there before trusting that answer.
+    if not _has_commit(ref, folder) and not (_fetch_missing(ref, folder) and _has_commit(ref, folder)):
+        shallow = _git(["rev-parse", "--is-shallow-repository"], folder).stdout.decode().strip() == "true"
+        hint = (": this is a shallow clone, fetch more history (actions/checkout with fetch-depth: 0)"
+                if shallow else "")
+        raise InputError(f"{ref} is not a commit in this repository{hint}")
     shown = _git(["show", f"{ref}:{rel}"], folder)
     if shown.returncode != 0:
         err = shown.stderr.decode(errors="replace").strip()

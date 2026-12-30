@@ -19,6 +19,34 @@ class TestFileDetection(unittest.TestCase):
         for path in ["shipping.py", "src/app.ts", "README.md", "tests/data.json", "src/AUDIT.java", "BENEFIT.py"]:
             self.assertFalse(is_test_file(path), path)
 
+    def test_more_languages_and_test_data(self):
+        for path in ["test/shipping_test.exs", "src/test/groovy/ShippingSpec.groovy", "shipping_test.cc",
+                     "shipping_unittest.cpp", "tests/shipping.cpp", "shipping.test.mts", "tests/fixtures/order.json",
+                     "pkg/testdata/cases.yaml", "__tests__/__snapshots__/cart.test.js.snap", "tests/cases/fees.csv"]:
+            self.assertTrue(is_test_file(path), path)
+        for path in ["src/shipping.cc", "config/settings.json", "tests/data.json", "fixtures.json"]:
+            self.assertFalse(is_test_file(path), path)
+
+    def test_units_in_more_languages(self):
+        self.assertEqual(spans("a_test.cc", "TEST(Shipping, Free) {\n  EXPECT_EQ(fee(50), 0);\n}\n"),
+                         [("Shipping.Free", 1, 3)])
+        self.assertEqual(spans("a.cpp", 'TEST_CASE("free shipping", "[x]") {\n  REQUIRE(fee(50) == 0);\n}\n'),
+                         [("free shipping", 1, 3)])
+        self.assertEqual(spans("ShippingSpec.groovy", 'class S {\n  def "ships free"() {\n    expect:\n    fee(50) == 0\n  }\n}\n')[0],
+                         ("ships free", 2, 5))
+        self.assertEqual(spans("a_test.exs", 'test "ships free" do\n  assert fee(50) == 0\nend\n'), [("ships free", 1, 3)])
+
+    def test_jest_each_table(self):
+        src = "it.each`\n  total | fee\n  ${50} | ${0}\n`('fee for $total', ({ total, fee }) => {\n  expect(f(total)).toBe(fee);\n});\n"
+        units = units_for_file("a.test.js", src, LEX)
+        self.assertEqual([(u.name, u.start, u.end) for u in units], [("fee for $total", 1, 6)])
+        self.assertTrue(next(ln for ln in units[0].lines if ln.no == 3).strong)  # a table row is test data
+
+    def test_rust_tests_next_to_the_code(self):
+        src = ("pub const LIMIT: u32 = 50;\nfn fee(t: u32) -> u32 { if t >= LIMIT { 0 } else { 5 } }\n"
+               "#[cfg(test)]\nmod tests {\n    #[test]\n    fn free_shipping() {\n        assert_eq!(super::fee(50), 0);\n    }\n}\n")
+        self.assertEqual(spans("src/shipping.rs", src), [("free_shipping", 5, 8), ("(module level)", 3, 9)])
+
 
 class UnitTests(unittest.TestCase):
     def test_python_decorators_and_multiline_signature(self):

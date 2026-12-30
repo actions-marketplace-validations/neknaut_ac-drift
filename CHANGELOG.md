@@ -8,6 +8,26 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Setup code is followed: a value set in `setUp`/`setup_method`, Jest/Mocha `beforeEach`,
+  JUnit `@BeforeEach`, NUnit `[SetUp]`, RSpec `before` or `let` (also `let(:cart) { Cart.new(total: 50) }`)
+  counts at the tests that use that variable, together with later setup lines such as
+  `self.cart.add(Item(price=50))`.
+- Helper functions are followed: the values in `def make_cart(total=50)`, a JavaScript
+  function or arrow function, a Java/C#/Dart method or a Go `func` outside the tests count at
+  the tests that call it, also when the helper is imported from another test file.
+- Jest/Vitest `it.each` template tables are one test, with their rows as test data.
+- More test files: Elixir `*_test.exs`, Groovy/Spock, C/C++ with GoogleTest and Catch2,
+  `.mts`/`.cts`, and Rust `#[cfg(test)]` modules inside source files.
+- Test data files: JSON, YAML, CSV, TSV and TOML in `fixtures/`, `testdata/` or `cases/`
+  folders, and Jest snapshots, each reported as "(data) file".
+- Sizes (`5 MB` = `5_242_880`, `5_000_000` or `5120` KB), times of day (`6 pm` = `time(18, 0)`)
+  and products of literals in code (`30 * 60`, `5 * 1024 * 1024`, kept in that form when
+  suggesting a new value).
+- A unit in a name is evidence: `RETURN_DAYS == 14` for "2 weeks" is found, `TTL_SECONDS == 30`
+  for "30 minutes" is not.
+- A warning when no test file was found, instead of "no test seems to assert the old wording".
+- In a shallow clone (the default of `actions/checkout`) the old version's commit is fetched
+  when it is missing, so `fetch-depth: 0` is no longer needed.
 - pytest fixtures are followed: a value in a `@pytest.fixture` (its body or `params=[…]`)
   counts at the tests that take the fixture, in the same file or below its `conftest.py`.
   `conftest.py` files are scanned wherever they are.
@@ -23,6 +43,14 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- In a shallow clone without the base commit, every criterion was reported as "added" and no
+  test was flagged: git reports a missing commit like a missing file. Now the commit is fetched,
+  or the run stops with an error that says so.
+- A number bound to a name that cannot hold the criterion's value (`User(age=50)` for "orders
+  from $50", `timeout=50`, `pageSize: 50`) is no longer reported.
+- A unit that changes with its number ("2 weeks" → "30 days") is no longer listed as a removed word.
+- A time such as `23:50` in a test string is read as a time of day, not as the numbers 23 and
+  50: "orders from $50" no longer flags a test of an RSS date.
 - Rows of a table-driven test (`{50, 0},` in Go, `(50, 0),` in Python, `[50, 0],` in
   JavaScript) count as test data. Before, a Go table test that still listed the old value
   was only a low finding and hidden by default.
