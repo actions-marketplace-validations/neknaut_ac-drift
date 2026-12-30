@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-30
+
 ### Added
 
 - `ac-drift: ignore` comments: on a test's first line, its decorator or annotation, or a comment
@@ -21,7 +23,6 @@ All notable changes are listed here. The format follows
   `MIN_PASSWORD_LENGTH == 8` for "at least 8 characters" is a medium finding, not a hidden low.
 - An amount of money has boundary values one cent away: `Decimal("1000.01")` and `999.99` for
   "orders over $1,000".
-
 - Setup code is followed: a value set in `setUp`/`setup_method`, Jest/Mocha `beforeEach`,
   JUnit `@BeforeEach`, NUnit `[SetUp]`, RSpec `before` or `let` (also `let(:cart) { Cart.new(total: 50) }`)
   counts at the tests that use that variable, together with later setup lines such as
@@ -55,11 +56,19 @@ All notable changes are listed here. The format follows
 - `docs/demo.svg` is drawn from the real coloured output, so the picture in the README shows
   what the terminal shows.
 
-### Fixed
+### Changed
 
+- More stale tests are found at the default confidence (setup code, helpers, fixtures, tables,
+  units). A workflow with `fail-on` may now flag tests it passed before; mark the ones that
+  check the old rule on purpose with `ac-drift: ignore`.
+- The GitHub Action writes annotations by default (see Added); set `annotations: false` to keep
+  only the job summary and the comment.
 - A repository with thousands of test files is scanned several times faster: files that import
   from another test file were found by joining every file's text again for each helper file.
   3,000 files with 36,000 tests took 47 s, now 7 s.
+
+### Fixed
+
 - `1_000.01` keeps its underscore in suggestions: `2_000.01`, not `2000.01`.
 - `find_order(order_id=3)` is no longer a medium finding for "orders ship within 3 days": the
   last word of a name says what it holds, and an id is not a number of days.
@@ -248,7 +257,8 @@ All notable changes are listed here. The format follows
 - CLI with git mode (`--ac`, `--base`), text, Markdown and JSON output, and `--fail-on` for CI.
 - GitHub Action, Claude Code skill and plugin manifest.
 
-[Unreleased]: https://github.com/neknaut/ac-drift/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/neknaut/ac-drift/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/neknaut/ac-drift/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/neknaut/ac-drift/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/neknaut/ac-drift/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/neknaut/ac-drift/compare/v0.4.0...v0.4.1
