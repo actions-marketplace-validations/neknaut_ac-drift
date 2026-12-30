@@ -48,6 +48,19 @@ class TestFileDetection(unittest.TestCase):
         self.assertEqual(spans("src/shipping.rs", src), [("free_shipping", 5, 8), ("(module level)", 3, 9)])
 
 
+class DescribeEachTests(unittest.TestCase):
+    def test_rows_count_for_the_tests_in_the_block(self):
+        for table in ("describe.each([\n  [49.99, 5],\n  [50, 0],\n])('order of %d', (total, fee) => {\n",
+                      "describe.each`\n  total | fee\n  ${49.99} | ${5}\n  ${50} | ${0}\n`('order of $total', ({total, fee}) => {\n"):
+            src = table + "  test('pays the shipping fee', () => {\n    expect(shippingFee(total)).toBe(fee);\n  });\n});\n"
+            units = units_for_file("shipping.test.js", src, Lexicon())
+            test = next(u for u in units if u.name == "pays the shipping fee")
+            values = sorted(v for ln in test.lines for _, v in ln.nums)
+            self.assertEqual(values, [0, 5, 49.99, 50], table)
+            self.assertIn("[table line", "".join(ln.note for ln in test.lines))
+            self.assertFalse([v for u in units if u.name.startswith("(") for ln in u.lines for v in ln.nums], table)
+
+
 class UnitTests(unittest.TestCase):
     def test_python_decorators_and_multiline_signature(self):
         src = (

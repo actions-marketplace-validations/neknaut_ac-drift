@@ -32,6 +32,11 @@ A file that did not exist at `--base` counts as empty, so every criterion is *ad
 Folders such as `node_modules`, `venv`, `dist`, `build`, `target`, `vendor` and hidden
 folders are always skipped.
 
+A comment `ac-drift: ignore` on a test's first line, or on a comment line right above it, skips
+that test; on another line it skips that line (or the line under a comment line).
+`ac-drift: ignore-file` skips the whole file. Skipped tests are counted in the summary
+("scanned 12 files, 140 tests (2 ignored)") and in the JSON as `ignored_tests`.
+
 ## Glossary
 
 `--glossary FILE.json` adds word mappings on top of the built-in synonyms. Keys

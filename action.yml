@@ -34,6 +34,18 @@ inputs:
     description: Folder to scan for tests.
     required: false
     default: "."
+  include:
+    description: Scan these files as tests too (globs relative to `repo`, separated by spaces or newlines), for layouts ac-drift does not recognise.
+    required: false
+    default: ""
+  exclude:
+    description: Skip these files (globs relative to `repo`, separated by spaces or newlines).
+    required: false
+    default: ""
+  glossary:
+    description: 'JSON file with extra word mappings, such as {"basket": "cart"}.'
+    required: false
+    default: ""
   min-confidence:
     description: Hide findings below this level (low, medium, high).
     required: false
@@ -46,6 +58,10 @@ inputs:
     description: Post the report as a comment on the issue or pull request (true, false, auto). Auto comments on issue edits only.
     required: false
     default: "auto"
+  annotations:
+    description: Mark each flagged test on its line in the pull request's changed files and the run summary (true, false).
+    required: false
+    default: "true"
   github-token:
     description: Token used to comment.
     required: false
@@ -77,6 +93,10 @@ runs:
         AC_SECTION: ${{ inputs.section }}
         AC_REQUIRE_SECTION: ${{ inputs.require-section }}
         AC_REPO: ${{ inputs.repo }}
+        AC_INCLUDE: ${{ inputs.include }}
+        AC_EXCLUDE: ${{ inputs.exclude }}
+        AC_GLOSSARY: ${{ inputs.glossary }}
+        AC_ANNOTATIONS: ${{ inputs.annotations }}
         AC_MIN_CONFIDENCE: ${{ inputs.min-confidence }}
         AC_FAIL_ON: ${{ inputs.fail-on }}
         AC_COMMENT: ${{ inputs.comment }}

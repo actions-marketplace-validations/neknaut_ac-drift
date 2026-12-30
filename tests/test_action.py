@@ -44,8 +44,10 @@ class ActionTests(unittest.TestCase):
                 json.dump(event, fh)
             env["GITHUB_EVENT_PATH"] = path
         env.update({"AC_" + k.upper(): v for k, v in inputs.items()})
-        with mock.patch.dict(os.environ, env, clear=False), contextlib.redirect_stdout(io.StringIO()):
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, env, clear=False), contextlib.redirect_stdout(out):
             code = action.main()
+        self.stdout = out.getvalue()
         with open(self.output, encoding="utf-8") as fh:
             outputs = dict(line.strip().split("=", 1) for line in fh if "=" in line)
         return code, outputs
@@ -57,6 +59,63 @@ class ActionTests(unittest.TestCase):
         self.assertEqual((out["findings"], out["high"], out["untested"]), ("4", "2", "3"))
         with open(self.summary, encoding="utf-8") as fh:
             self.assertIn("test_free_shipping_at_threshold", fh.read())
+
+    def test_annotations_on_the_flagged_lines(self):
+        files = dict(old=os.path.join(DEMO, "ac", "v1.md"), new=os.path.join(DEMO, "ac", "v2.md"))
+        with mock.patch.dict(os.environ, {"GITHUB_WORKSPACE": ROOT}):
+            self.run_action(**files)
+        commands = [line for line in self.stdout.splitlines() if line.startswith("::")]
+        self.assertEqual(len(commands), 4)
+        self.assertIn("::warning file=examples/shipping/tests/test_shipping.py,line=10,"
+                      "title=ac-drift%3A test_free_shipping_at_threshold may check old criteria (AC1)::AC1 (high): "
+                      'was "Orders from $50 get free shipping.", now "Orders from $35 get free shipping."'
+                      "%0ASuggested: 50 → 35", commands)
+        self.run_action(annotations="false", **files)
+        self.assertNotIn("::warning", self.stdout)
+
+    def test_no_annotation_outside_the_checkout(self):
+        files = dict(old=os.path.join(DEMO, "ac", "v1.md"), new=os.path.join(DEMO, "ac", "v2.md"))
+        with mock.patch.dict(os.environ, {"GITHUB_WORKSPACE": self.tmp.name}):
+            code, out = self.run_action(**files)  # ../ from the workspace
+        self.assertEqual((code, out["findings"]), (0, "4"))
+        self.assertNotIn("::warning", self.stdout)
+        # Windows cannot express a path on another drive relative to the workspace.
+        relpath = os.path.relpath
+
+        def other_drive(path, start=os.curdir):
+            if start == self.tmp.name:
+                raise ValueError("path is on mount 'C:', start on mount 'D:'")
+            return relpath(path, start)
+
+        with mock.patch.dict(os.environ, {"GITHUB_WORKSPACE": self.tmp.name}), \
+                mock.patch.object(os.path, "relpath", side_effect=other_drive):
+            code, out = self.run_action(**files)
+        self.assertEqual((code, out["findings"]), (0, "4"))
+        self.assertNotIn("::warning", self.stdout)
+
+    def test_include_exclude_and_glossary(self):
+        with tempfile.TemporaryDirectory() as repo:
+            os.makedirs(os.path.join(repo, "checks"))
+            with open(os.path.join(repo, "checks", "shipping_checks.py"), "w", encoding="utf-8") as fh:
+                fh.write("def check_free_basket():\n    assert basket_fee(50) == 0\n")
+            glossary = os.path.join(self.tmp.name, "glossary.json")
+            with open(glossary, "w", encoding="utf-8") as fh:
+                json.dump({"basket": "order"}, fh)
+            old, new = os.path.join(self.tmp.name, "old.md"), os.path.join(self.tmp.name, "new.md")
+            for path, text in ((old, "- Orders from $50 get free shipping.\n"), (new, "- Orders from $35 get free shipping.\n")):
+                with open(path, "w", encoding="utf-8") as fh:
+                    fh.write(text)
+            _, out = self.run_action(old=old, new=new, repo=repo)
+            self.assertEqual(out["findings"], "0")  # not a test file by its name
+            _, out = self.run_action(old=old, new=new, repo=repo, include="checks/*.py", glossary=glossary)
+            self.assertEqual(out["findings"], "1")
+            _, out = self.run_action(old=old, new=new, repo=repo, include="checks/*.py", exclude="checks/shipping_*")
+            self.assertEqual(out["findings"], "0")
+            with open(glossary, "w", encoding="utf-8") as fh:
+                fh.write("{not json")
+            code, _ = self.run_action(old=old, new=new, repo=repo, glossary=glossary)
+            self.assertEqual(code, 2)
+            self.assertIn("::error::ac-drift: input `glossary`", self.stdout)
 
     def test_issue_edit_comments_on_the_issue(self):
         body_old = "## Context\nShipping rules.\n\n## Acceptance criteria\n" + read("v1.md").split("\n", 2)[2]

@@ -518,9 +518,11 @@ def format_like(raw: str, value: float) -> str:
         if rest and is_int(value / rest):
             return " * ".join([format_like(first, value / rest), *others])
         raw = first
-    both = re.search(r"\d([.,])\d{3}(?!\1)[.,](\d+)$", raw)
-    if both:  # 1,500.50 or 1.500,50
+    both = re.search(r"\d([.,_])\d{3}(?!\1)[.,](\d+)$", raw)
+    if both:  # 1,500.50, 1.500,50 or 1_500.50
         text = f"{value:,.{len(both.group(2))}f}"
+        if both.group(1) == "_":
+            return text.replace(",", "_")
         return text if both.group(1) == "," else text.translate(str.maketrans(",.", ".,"))
     fixed = re.fullmatch(r"-?\d+([.,])(\d{1,2})", raw)
     if fixed and is_int(value * 10 ** len(fixed.group(2))):  # 9.99 -> 7.50, 50.00 -> 35.00

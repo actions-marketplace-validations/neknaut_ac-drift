@@ -17,13 +17,15 @@ import sys
 import urllib.parse
 from typing import List, Optional, Sequence, Tuple
 
-from .analyze import CONFIDENCE, Result, analyze_history
+from .analyze import CONFIDENCE, Change, Finding, Result, analyze_history
 from .cli import InputError, _git, _read, git_show
 from .github import GitHubError, earlier_texts, find_section, issue_revisions, select_sections, upsert_comment
 from .report import Locate, _place, fit, render_markdown
 
 COMMENT_LIMIT = 65_000  # GitHub rejects comments over 65,536 characters
 SUMMARY_LIMIT = 300_000  # and job summaries over 1 MiB (characters can take several bytes)
+ANNOTATION_LIMIT = 10  # GitHub shows 10 warnings per step and drops the rest
+QUOTE_LIMIT = 160  # characters of a criterion quoted in an annotation
 
 Source = Tuple[str, str, str]  # (label, old text, new text)
 
@@ -120,6 +122,69 @@ def _linker(repo: str) -> Locate:
     return locate
 
 
+def _glossary() -> Optional[dict]:
+    path = _input("glossary")
+    if not path:
+        return None
+    try:
+        glossary = json.loads(_read(path))
+    except ValueError as exc:
+        raise InputError(f"input `glossary`: {path} is not JSON: {exc}") from exc
+    if not isinstance(glossary, dict):
+        raise InputError("input `glossary` must be a JSON object")
+    return glossary
+
+
+def _escape(text: str, prop: bool = False) -> str:
+    """Workflow commands end at a newline, and properties at a comma or colon."""
+    text = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    return text.replace(":", "%3A").replace(",", "%2C") if prop else text
+
+
+def _short(text: str) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= QUOTE_LIMIT else text[:QUOTE_LIMIT - 1] + "…"
+
+
+def annotations(results: Sequence[Tuple[str, Result]], repo: str) -> List[str]:
+    """``::warning`` commands that put each flagged test on its line in the pull request's diff."""
+    root = os.environ.get("GITHUB_WORKSPACE") or os.getcwd()
+    folder = os.path.abspath(repo if os.path.isdir(repo) else os.path.dirname(repo) or ".")
+    places: dict = {}  # (path, line) -> [(score, finding, change)], one annotation per place
+    for _, res in results:
+        for ch in res.changes:
+            for f in ch.findings:
+                hit = next((h for h in f.hits if h.kind in ("value", "boundary", "string", "name")), None)
+                line = hit.line if hit else f.line
+                places.setdefault((f.path, line), []).append((f.score, f, ch))
+    ranked = sorted(places.items(), key=lambda item: (-max(s for s, _, _ in item[1]), item[0]))
+    out: List[str] = []
+    for (path, line), found in ranked[:ANNOTATION_LIMIT]:
+        try:
+            full = os.path.relpath(os.path.join(folder, path), root).replace(os.sep, "/")
+        except ValueError:  # on another drive than the checkout (Windows)
+            continue
+        if full.startswith("../"):
+            continue  # outside the checkout: GitHub could not place it
+        found.sort(key=lambda item: -item[0])
+        level = "warning" if any(f.confidence != "low" for _, f, _ in found) else "notice"
+        test = found[0][1].test
+        labels = ", ".join(dict.fromkeys(ch.label for _, _, ch in found))
+        out.append(f"::{level} file={_escape(full, True)},line={line},"
+                   f"title={_escape(f'ac-drift: {test} may check old criteria ({labels})', True)}::"
+                   + _escape("\n".join(_annotation_text(f, ch) for _, f, ch in found)))
+    return out
+
+
+def _annotation_text(f: Finding, ch: Change) -> str:
+    lines = [f"{ch.label} ({f.confidence}): " + (f'was "{_short(ch.old.text)}"' if ch.old else "")]
+    lines[0] += f', now "{_short(ch.new.text)}"' if ch.new else ", now removed"
+    suggest = [h.suggest for h in f.hits if h.suggest]
+    if suggest:
+        lines.append("Suggested: " + "; ".join(dict.fromkeys(suggest)))
+    return "\n".join(lines)
+
+
 def _append(var: str, text: str) -> None:
     path = os.environ.get(var)
     if path:
@@ -140,6 +205,8 @@ def main() -> int:
         fail_on = _choice("fail-on", "never", ("never", "low", "medium", "high"))
         require = _choice("require-section", "auto", ("auto", "true", "false"))
         comment = _choice("comment", "auto", ("auto", "true", "false"))
+        annotate = _choice("annotations", "true", ("true", "false")) == "true"
+        glossary = _glossary()
         sources, mode = collect_sources(event, os.environ.get("GITHUB_EVENT_NAME", ""))
     except InputError as exc:
         print(f"::error::ac-drift: {exc}")
@@ -174,7 +241,8 @@ def main() -> int:
             print(f"ac-drift: the criteria in {label} did not change in this edit")
             continue
         olds = _distinct(olds)
-        res = analyze_history(olds, new, _input("repo", ".") or ".", min_confidence=min_conf)
+        res = analyze_history(olds, new, _input("repo", ".") or ".", min_confidence=min_conf,
+                              include=_input("include").split(), exclude=_input("exclude").split(), glossary=glossary)
         results.append((label, res))
 
     changed = [(label, res) for label, res in results if res.changes]
@@ -186,6 +254,9 @@ def main() -> int:
     if not changed:
         report = "## ac-drift\n\nNo acceptance criteria changed.\n"
     print(report)
+    if annotate:
+        for command in annotations(changed, _input("repo", ".") or "."):
+            print(command)
     _append("GITHUB_STEP_SUMMARY", fit(report, SUMMARY_LIMIT) + "\n")
 
     findings = [f for _, res in results for f in res.findings()]

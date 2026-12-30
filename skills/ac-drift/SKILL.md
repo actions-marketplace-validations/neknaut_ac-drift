@@ -37,6 +37,8 @@ For each finding, open the test and decide:
   `suggest` field as a starting point, but check that it really is the expected value
   (fees, rounding and boundaries often need more than a find-and-replace).
 - **Still valid**: the value or word is used for an unrelated reason. Say why in one line.
+  If the test checks the old rule on purpose (legacy data, a migration), suggest an
+  `# ac-drift: ignore` comment on its first line so it is not reported again.
 - **Unsure**: say what you would need to know.
 
 Then look for stale tests the scanner cannot see: values computed from a constant,

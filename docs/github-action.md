@@ -61,13 +61,24 @@ jobs:
 | `section` | auto | heading to read; auto uses an "Acceptance criteria" heading when present |
 | `require-section` | `auto` | skip documents without that heading: `true`, `false`, or `auto` (required for issue edits only) |
 | `repo` | `.` | folder to scan for tests |
+| `include` | | more files to scan as tests: globs relative to `repo`, separated by spaces or newlines |
+| `exclude` | | files to skip, the same way |
+| `glossary` | | JSON file with extra word mappings, as for `--glossary` |
 | `min-confidence` | `medium` | hide weaker findings (lowered to `fail-on` if that is weaker) |
 | `fail-on` | `never` | fail the step at this confidence or above |
 | `comment` | `auto` | `true`, `false`, or `auto` (comment on issue edits only) |
+| `annotations` | `true` | mark each flagged test on its line (`false` to turn off) |
 | `github-token` | `github.token` | token used to comment |
 
 When several sources are possible, the order is `old`/`new`, then an `issues` event,
 then `ac-files`.
+
+## Tests that check the old rule on purpose
+
+A test that keeps the old behaviour on purpose, such as orders placed before the change, can
+carry an `ac-drift: ignore` comment on its first line or on a comment line above it, so that
+`fail-on` does not stop every pull request. See
+[Keeping a test that checks the old rule](../README.md#keeping-a-test-that-checks-the-old-rule).
 
 ## Outputs
 
@@ -78,7 +89,9 @@ then `ac-files`.
 | `untested` | new values or strings no test uses yet |
 
 The Markdown report is always written to the job summary. Each finding links to the line of the
-test in the scanned commit. In a comment, a very long report is
+test in the scanned commit, and is marked on that line as a warning (a notice when it is low):
+in a pull request it shows in the changed files when the test is part of the diff, and always
+in the run's summary. GitHub shows ten warnings per step, so the ten strongest are marked. In a comment, a very long report is
 shortened to fit GitHub's limit, and @mentions in the criteria do not notify anyone.
 
 ```yaml

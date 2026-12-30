@@ -399,6 +399,52 @@ func TestPaymentRetries(t *testing.T) {
 	}
 }
 """}, ["TestShippingFee"]),
+    Case("small limit in a named constant",
+         "- Passwords must have at least 8 characters.", "- Passwords must have at least 12 characters.",
+         {"tests/test_signup.py": """
+def test_min_password_length():
+    assert MIN_PASSWORD_LENGTH == 8
+
+def test_page_size():
+    assert PAGE_SIZE == 8
+
+def test_signup_retries():
+    assert SignupClient().retries == 8
+"""}, ["test_min_password_length"]),
+    Case("Jest describe.each table",
+         "- Orders from $50 get free shipping.", "- Orders from $35 get free shipping.",
+         {"tests/shipping.test.js": """
+describe.each([
+  [49.99, 5],
+  [50, 0],
+])('order of %d', (total, fee) => {
+  test('pays the right shipping fee', () => {
+    expect(shippingFee(new Order(total))).toBe(fee);
+  });
+});
+
+describe.each([
+  [50, 'adult'],
+])('person aged %i', (age, group) => {
+  test('is put in the right group', () => {
+    expect(ageGroup(age)).toBe(group);
+  });
+});
+"""}, ["pays the right shipping fee"]),
+    Case("cents next to a money limit",
+         "- Orders over $1,000 need manager approval.", "- Orders over $2,000 need manager approval.",
+         {"tests/test_approval.py": """
+from decimal import Decimal
+
+def test_order_just_over_the_limit_needs_approval():
+    assert needs_approval(Order(total=Decimal("1000.01")))
+
+def test_order_at_the_limit_does_not():
+    assert not needs_approval(Order(total=999.99 + 0.01))
+
+def test_exchange_rate():
+    assert convert(1000.01, "EUR") == Decimal("920.01")
+"""}, ["test_order_just_over_the_limit_needs_approval", "test_order_at_the_limit_does_not"]),
     Case("value set up in setUp",
          "- Orders from $50 get free shipping.", "- Orders from $35 get free shipping.",
          {"tests/test_shipping.py": """
