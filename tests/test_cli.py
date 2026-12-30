@@ -110,7 +110,7 @@ class CliTests(unittest.TestCase):
     def test_shallow_clone_fetches_the_old_version(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = os.path.realpath(tmp)  # the long name on Windows, not RUNNER~1
-            origin, clone = os.path.join(tmp, "origin"), os.path.join(tmp, "clone")
+            origin = os.path.join(tmp, "origin")
 
             def git(*a, cwd=origin):
                 out = subprocess.run(["git", *a], cwd=cwd, capture_output=True, text=True)
@@ -128,8 +128,8 @@ class CliTests(unittest.TestCase):
             base = git("rev-parse", "HEAD")
             shutil.copy(V2, os.path.join(origin, "story.md"))
             git("commit", "-qam", "v2")
-            for ref in ("HEAD~1", base):
-                shutil.rmtree(clone, ignore_errors=True)
+            for n, ref in enumerate(("HEAD~1", base)):
+                clone = os.path.join(tmp, f"clone{n}")  # git's read-only files make rmtree fail on Windows
                 # --no-local: a path clone that honours --depth, as a remote one does
                 git("clone", "-q", "--no-local", "--depth", "1", origin, clone, cwd=tmp)
                 self.assertEqual(git("rev-parse", "--is-shallow-repository", cwd=clone), "true")
