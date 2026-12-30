@@ -15,14 +15,20 @@ SKIP_DIRS = {
 }
 CODE_EXTS = {
     ".py": "py", ".rb": "rb", ".feature": "feature",
-    ".js": "js", ".jsx": "js", ".ts": "js", ".tsx": "js", ".mjs": "js", ".cjs": "js",
-    ".go": "brace", ".java": "brace", ".kt": "brace", ".kts": "brace", ".cs": "brace",
+    ".js": "js", ".jsx": "js", ".ts": "js", ".tsx": "js", ".mjs": "js", ".cjs": "js", ".mts": "js", ".cts": "js",
+    ".go": "brace", ".java": "brace", ".kt": "brace", ".kts": "brace", ".cs": "brace", ".groovy": "brace",
     ".php": "brace", ".swift": "brace", ".rs": "brace", ".scala": "brace", ".dart": "brace",
+    ".c": "brace", ".cc": "brace", ".cpp": "brace", ".cxx": "brace",
+    ".exs": "rb",  # Elixir: test "name" do ... end, # comments
 }
+# Test data next to the tests: fixtures, table files, Jest snapshots.
+DATA_EXTS = {".json", ".yaml", ".yml", ".csv", ".tsv", ".toml", ".snap"}
+DATA_DIRS = {"fixtures", "__fixtures__", "testdata", "test-data", "test_data", "__snapshots__", "cases"}
+DATA_MAX_BYTES = 200_000  # bigger files are recordings and dumps, not hand-written cases
 TEST_DIRS = {"test", "tests", "__tests__", "spec", "specs", "testing", "e2e"}
 # "IT" is the Maven/Gradle suffix for integration tests (CheckoutIT); it must follow a
 # lower-case letter or digit so names like AUDIT or BENEFIT do not count.
-_TEST_STEM = re.compile(r"^test_.*|.*_test|.*\.(?:test|spec)|.*(?:Test|Tests|Spec|_spec)$|.*[a-z0-9]IT$")
+_TEST_STEM = re.compile(r"^test_.*|.*_test|.*_unittest|.*\.(?:test|spec)|.*(?:Test|Tests|Spec|_spec)$|.*[a-z0-9]IT$")
 MAX_BYTES = 2_000_000
 
 ASSERT_RE = re.compile(
@@ -62,6 +68,7 @@ class Line:
     strings: List[Tuple[str, str]]  # (raw, folded)
     string_nums: List[Num]
     note: str = ""  # where values that are not on this line come from
+    linked: str = ""  # the code of those lines
 
     @property
     def shown(self) -> str:
@@ -83,6 +90,9 @@ class Unit:
 def is_test_file(rel: str) -> bool:
     base = rel.rsplit("/", 1)[-1]
     stem, ext = os.path.splitext(base)
+    if ext in DATA_EXTS:
+        folders = set(rel.split("/")[:-1])
+        return bool(folders & DATA_DIRS)  # tests/data.json may be anything; tests/fixtures/ holds cases
     if ext not in CODE_EXTS:
         return False
     if ext == ".feature" or _TEST_STEM.match(stem) or base == "conftest.py":
@@ -105,11 +115,26 @@ def iter_test_files(root: str, include: Sequence[str] = (), exclude: Sequence[st
             if not wanted:
                 continue
             try:
-                if os.path.getsize(path) > MAX_BYTES:
+                if os.path.getsize(path) > (DATA_MAX_BYTES if os.path.splitext(fn)[1] in DATA_EXTS else MAX_BYTES):
                     continue
             except OSError:
                 continue
             yield path, rel
+        for fn in sorted(filenames):  # Rust keeps unit tests next to the code, in #[cfg(test)] modules
+            rel = os.path.relpath(os.path.join(dirpath, fn), root).replace(os.sep, "/")
+            if fn.endswith(".rs") and not include and not is_test_file(rel) and \
+                    not any(fnmatch.fnmatch(rel, p) for p in exclude) and _has_rust_tests(os.path.join(dirpath, fn)):
+                yield os.path.join(dirpath, fn), rel
+
+
+def _has_rust_tests(path: str) -> bool:
+    try:
+        if os.path.getsize(path) > MAX_BYTES:
+            return False
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            return "#[cfg(test)]" in fh.read()
+    except OSError:
+        return False
 
 
 # -- unit finders: each returns (name, start, body, end), 0-based, inclusive ----------
@@ -129,11 +154,11 @@ def _mask(lines: List[str], ext: str) -> Masked:
     Returns the masked lines (same length as the originals) and the indexes of lines that
     start inside a multi-line string or comment.
     """
-    hash_comment = ext in (".py", ".rb")
+    hash_comment = ext in (".py", ".rb", ".exs")
     slash_comment = not hash_comment
     triples = {".py": ('"""', "'''"), ".dart": ('"""', "'''")}.get(
         ext, ('"""',) if ext in (".kt", ".kts", ".java", ".scala", ".swift", ".cs") else ())
-    backtick = ext in (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".go")
+    backtick = ext in (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts", ".go")
     out: List[str] = []
     inside: Set[int] = set()
     closing = ""  # what ends the multi-line string or comment we are in
@@ -253,9 +278,12 @@ _ANNOT = re.compile(
     r"|\[(?:Fact|Theory|Test|TestMethod|TestCase|DataTestMethod)\b|#\[(?:\w+::)*[tT]est\b"
     r"|(?:/\*)?\*+\s*@test\b)"
 )
+_CPP_TEST = re.compile(r"^\s*(?:TEST|TEST_F|TEST_P|TYPED_TEST|TYPED_TEST_P|TEST_CASE|SCENARIO)\s*\(")  # GoogleTest, Catch2
+_SPOCK = re.compile(r"^\s*def\s+([\"'])(.+)\1\s*\(")  # def "ships free"() {
 _METHOD = re.compile(r"\b(?:fun|void|func|fn|function|Task)\s+(?:\([^)]*\)\s*)?(`[^`]+`|\w+)\s*[(<]")
 _NAME_ARG = re.compile(r"\(\s*(" + CODE_STR_RE.pattern + ")")
 _EACH_NAME = re.compile(r"[)`]\s*\(\s*(" + CODE_STR_RE.pattern + ")")
+_EACH_TABLE = re.compile(r"^\s*(?:it|test)(?:\.(?:only|skip|concurrent))*\.each\s*`\s*$")  # Jest, Vitest
 
 
 def _call_name(lines: List[str], start: int, end: int) -> Optional[str]:
@@ -315,8 +343,24 @@ def _brace_units(lines: List[str], ext: str, masked: Masked) -> List[Span]:
             continue
         if i in inside and not line.strip():
             continue
+        if js and _EACH_TABLE.match(lines[i]):
+            # it.each`<table>`('name', fn): the rows are test data, the call starts after the table.
+            close = next((k for k in range(i + 1, min(len(lines), i + 200)) if lines[k].lstrip().startswith("`")), None)
+            if close is not None:
+                starts.append(("", pending if pending is not None else i, close, False))
+                pending = None
+                continue
         if (js and _JS_START.match(line)) or (ext in _CALL_EXTS and _CALL_START.match(line)):
             begin("", i, False)
+            continue
+        if ext in (".c", ".cc", ".cpp", ".cxx") and _CPP_TEST.match(line):
+            args = lines[i].split("(", 1)[1].rsplit(")", 1)[0]
+            quoted = CODE_STR_RE.search(args)
+            begin(quoted.group(0)[1:-1] if quoted else ".".join(a.strip() for a in args.split(",")[:2]), i, True)
+            continue
+        spock = _SPOCK.match(lines[i]) if ext == ".groovy" else None
+        if spock:
+            begin(spock.group(2), i, True)
             continue
         if ext == ".scala" and '"' in line and _SCALA_SPEC.search(line):
             begin(" ".join(m.group(0)[1:-1] for m in CODE_STR_RE.finditer(lines[i])), i, False)
@@ -399,7 +443,7 @@ def _line(no: int, text: str, strong: bool, lang: str) -> Line:
         string_nums: List[Num] = []
         strong = strong or bool(_FEATURE_STRONG.match(text))
     else:
-        comment = "#" if lang in ("py", "rb") else "//"
+        comment = "#" if lang in ("py", "rb") else "" if lang == "data" else "//"
         nums, strings = code_literals(text, comment)
         string_nums = [n for s in strings for n in parse_numbers(s)]
         strong = strong or bool(ASSERT_RE.search(text)) or _is_data_row(text, comment)
@@ -430,6 +474,7 @@ class Constant:
 
     name: str
     lines: List[Line]
+    kind: str = ""  # "setup" or "helper": shown in the note
 
 
 _CONST_DEF = re.compile(
@@ -445,13 +490,22 @@ def _definition(code: str) -> Optional["re.Match[str]"]:
     return _CONST_DEF.match(code) or _RB_LET.match(code)
 
 
-def _constants(lines: List[str], code: List[str], rest: List[int], lang: str) -> List[Constant]:
+def _constants(lines: List[str], code: List[str], rest: List[int], lang: str,
+               setup: Set[int] = frozenset()) -> List[Constant]:  # type: ignore[assignment]
+    """Named values outside the tests. In setup code (``setup``), ``self.cart = Cart(total=50)``
+    is test data, and later lines such as ``self.cart.add(Item(5))`` add to it."""
     out: List[Constant] = []
     done = -1
     outside = set(rest)
     for i in rest:
         m = _definition(code[i]) if i > done else None
         if not m:
+            follow = _SETUP_USE.match(code[i]) if i in setup and i > done else None
+            const = follow and next((c for c in reversed(out) if c.kind == "setup" and c.name == follow.group("name")), None)
+            if const:
+                data = _line(i + 1, lines[i], True, lang)
+                if data.nums or data.strings:
+                    const.lines.append(data)
             continue
         depth = 0
         end = i
@@ -465,14 +519,14 @@ def _constants(lines: List[str], code: List[str], rest: List[int], lang: str) ->
         name = m.group("name")
         if depth > 0 or re.search(r"=>|->|\bfunction\b|\blambda\b", value):
             continue
-        if re.search(r"\w\s*\(", value) and not name.isupper():
+        if re.search(r"\w\s*\(", value) and not name.isupper() and i not in setup:
             continue  # client = Client(timeout=30) is an object, not the value 30
         done = end
         data = [_line(j + 1, lines[j], True, lang) for j in range(i, end + 1) if j in outside]
         data = [ln for ln in data if ln.nums or ln.strings]
-        if data:
-            out.append(Constant(name, data))
-    return out
+        if data or i in setup:
+            out.append(Constant(name, data, "setup" if i in setup else ""))
+    return [c for c in out if c.lines]
 
 
 _PY_FIXTURE = re.compile(r"^\s*@(?:[\w.]+\.)?fixture\b")  # @pytest.fixture, @pytest_asyncio.fixture
@@ -512,6 +566,109 @@ def _fixtures(lines: List[str], code: List[str], rest: List[int]) -> Tuple[List[
     return out, spanned
 
 
+def _py_end(lines: List[str], code: List[str], j: int) -> int:
+    """Last line of the Python block whose header is on line ``j``."""
+    indent = _indent(code[j])
+    end = j
+    for k in range(j + 1, len(lines)):
+        if code[k].strip() and _indent(code[k]) <= indent:
+            break
+        if lines[k].strip():
+            end = k
+    return end
+
+
+def _rb_end(lines: List[str], j: int) -> int:
+    indent = _indent(lines[j])
+    return next((k for k in range(j + 1, len(lines))
+                 if _indent(lines[k]) == indent and lines[k].strip().startswith("end")), j)
+
+
+# -- setup code and helper functions ---------------------------------------------------
+
+_PY_SETUP = {"setUp", "setUpClass", "asyncSetUp", "setup_method", "setup_class", "setUpTestData"}
+_CALL_SETUP = re.compile(r"^\s*(?:beforeEach|beforeAll|before|setUp|setUpAll)\s*\(")  # Jest, Vitest, Mocha, Dart
+_ANNOT_SETUP = re.compile(
+    r"^\s*(?:@(?:BeforeEach|Before|BeforeAll|BeforeClass|BeforeMethod|BeforeTest)\b"
+    r"|\[(?:SetUp|OneTimeSetUp|TestInitialize|ClassInitialize)\b)"
+)
+_RB_BEFORE = re.compile(r"^\s*(?:before|prepend_before|append_before)\b.*\bdo\b")
+_RB_DEF = re.compile(r"^\s*def\s+(?:self\.)?(\w+[?!]?)")
+_JS_HELPER = re.compile(
+    r"^\s*(?:export\s+)?(?:async\s+)?function\s*\*?\s*(?P<name>\w+)\s*[(<]"
+    r"|^\s*(?:export\s+)?(?:const|let|var)\s+(?P<arrow>\w+)\s*(?::[^=]+)?=\s*(?:async\s+)?"
+    r"(?:\([^)]*\)|\w+)\s*(?::[^=]+)?=>"
+)
+# A method with a declared return type: Cart cartOf(int total) {  (Java, C#, Dart)
+_TYPED_METHOD = re.compile(
+    r"^\s*(?:(?:public|private|protected|internal|static|final|override|async|virtual)\s+)*"
+    r"(?!(?:return|new|throw|else|await|yield|case|var|val|let|const)\b)[A-Za-z_][\w<>\[\],.?]*\s+(\w+)\s*\([^=;]*$"
+)
+_TYPED_EXTS = {".java", ".cs", ".dart"}
+_SETUP_USE = re.compile(r"^\s*(?:(?:self|this)\.|@)?(?!(?:self|this)\.)(?P<name>[A-Za-z_]\w*)(?:\.|\[)")  # cart.add(...)
+
+Region = Tuple[str, int, int]  # name, first line, last line (0-based)
+
+
+def _setup_and_helpers(lines: List[str], code: List[str], rest: List[int], ext: str, lang: str,
+                       skip: Set[int]) -> Tuple[Set[int], List[Region]]:
+    """Lines of setup code outside the tests (setUp, beforeEach, @BeforeEach, RSpec before
+    and let), and the helper functions there, such as ``def make_cart(total=50)``."""
+    setup: Set[int] = set()
+    helpers: List[Region] = []
+    outside = set(rest)
+    taken: Set[int] = set(skip)
+    for i in rest:
+        if i in taken:
+            continue
+        text = code[i]
+        name, end, is_setup = "", -1, False
+        if lang == "py":
+            m = _PY_ANY_DEF.match(text)
+            if m:
+                name, end, is_setup = m.group(2), _py_end(lines, code, i), m.group(2) in _PY_SETUP
+        elif lang == "rb":
+            if _RB_LET.match(text) or _RB_BEFORE.match(text):
+                end, is_setup = (_rb_end(lines, i) if text.rstrip().endswith("do") or _RB_BEFORE.match(text) else i), True
+            else:
+                m = _RB_DEF.match(text)
+                if m:
+                    name, end = m.group(1), _rb_end(lines, i)
+        elif lang != "feature":
+            if _ANNOT_SETUP.match(lines[i]):
+                j = next((k for k in range(i, min(len(code), i + 10)) if "(" in code[k] and not _ANNOT_SETUP.match(lines[k])), None)
+                if j is not None:
+                    end, is_setup = _block_end(code, j, True), True
+            elif (lang == "js" or ext == ".dart") and _CALL_SETUP.match(text):
+                end, is_setup = _block_end(code, i, False), True
+            else:
+                m = _JS_HELPER.match(text) if lang == "js" else None
+                m2 = None if lang == "js" else (_METHOD.search(text) or (_TYPED_METHOD.match(text) if ext in _TYPED_EXTS else None))
+                if m:
+                    name, end = m.group("name") or m.group("arrow"), _block_end(code, i, True)
+                elif m2:
+                    name, end = m2.group(1).strip("`"), _block_end(code, i, True)
+        if end < 0:
+            continue
+        span = range(i, end + 1)
+        taken.update(span)
+        if is_setup:
+            setup.update(k for k in span if k in outside)
+        elif name:
+            helpers.append((name, i, end))
+    return setup, helpers
+
+
+def _helper_constants(lines: List[str], helpers: List[Region], outside: Set[int], lang: str) -> List[Constant]:
+    out: List[Constant] = []
+    for name, first, last in helpers:
+        data = [_line(k + 1, lines[k], True, lang) for k in range(first, last + 1) if k in outside]
+        data = [ln for ln in data if ln.nums or ln.strings]
+        if data:
+            out.append(Constant(name, data, "helper"))
+    return out
+
+
 @dataclass
 class _File:
     path: str
@@ -522,6 +679,7 @@ class _File:
     constants: List[Constant]
     outside: Optional[Unit]  # lines that belong to no test
     fixtures: List[Constant] = field(default_factory=list)  # pytest fixtures with test data
+    helpers: List[Constant] = field(default_factory=list)  # helper functions with test data
 
     def params(self, body: int) -> str:
         """The parameters of the Python test whose ``def`` is on line index ``body``."""
@@ -553,9 +711,10 @@ class _File:
                 if not at:
                     continue
                 line = next((ln for ln in at if ln.strong), at[0])
-                where = " ".join(part for part in (source, "fixture" if fixture else "", "line") if part)
+                where = " ".join(part for part in (source, "fixture" if fixture else const.kind, "line") if part)
                 line.note += f"  [{const.name}: {where} {const.lines[0].no}]"
                 for ln in const.lines:
+                    line.linked += "\n" + ln.text
                     line.nums = line.nums + ln.nums
                     line.strings = line.strings + ln.strings
                     line.string_nums = line.string_nums + ln.string_nums
@@ -586,7 +745,7 @@ def _link_files(files: List[_File]) -> None:
         helper.drop(used)
     for helper in files:
         stem = os.path.splitext(os.path.basename(helper.path))[0]
-        if not helper.constants or stem in ("index", "__init__"):
+        if not (helper.constants or helper.helpers) or stem in ("index", "__init__"):
             continue
         used: Set[int] = set()
         for user in files:
@@ -595,8 +754,9 @@ def _link_files(files: List[_File]) -> None:
             top = "\n".join(ln.text for ln in user.outside.lines)
             if not re.search(r"\b" + re.escape(stem) + r"\b", top):
                 continue
-            own = {c.name for c in user.constants}
+            own = {c.name for c in user.constants + user.helpers}
             wanted = [c for c in helper.constants if c.name not in own and c.name.isupper()]
+            wanted += [c for c in helper.helpers if c.name not in own]
             imported = [c for c in wanted if re.search(r"\b" + c.name + r"\b", top)
                         or any(f"{stem}.{c.name}" in line for line in user.code)]
             used |= user.link(imported, stem)
@@ -613,6 +773,8 @@ def _parse(path: str, text: str, lex: Lexicon) -> _File:
     lines = text.splitlines()
     if not lines:
         return _File(path, [], [], lang, [], [], None)
+    if ext in DATA_EXTS:
+        return _data_file(path, lines, lex)
     masked: Masked = (lines, set()) if lang == "feature" else _mask(lines, ext)
     if lang == "py":
         spans = _py_units(lines, masked)
@@ -623,8 +785,14 @@ def _parse(path: str, text: str, lex: Lexicon) -> _File:
     else:
         spans = _brace_units(lines, ext, masked)
 
+    keep = range(len(lines))
+    if ext == ".rs" and not is_test_file(path):  # only the #[cfg(test)] module of a source file
+        cfg = next((i for i, ln in enumerate(lines) if ln.strip().startswith("#[cfg(test)]")), None)
+        mod = None if cfg is None else next((k for k in range(cfg, min(len(lines), cfg + 5)) if "mod " in masked[0][k]), None)
+        keep = range(cfg, _block_end(masked[0], mod, True) + 1) if cfg is not None and mod is not None else range(0)
+        spans = [sp for sp in spans if sp[1] in keep]
     units: List[Unit] = []
-    covered: Set[int] = set()
+    covered: Set[int] = set(range(len(lines))) - set(keep)
     for name, start, body, end in spans:
         idxs = list(range(start, end + 1))
         covered.update(idxs)
@@ -636,12 +804,26 @@ def _parse(path: str, text: str, lex: Lexicon) -> _File:
         outside = _unit(path, "(module level)" if spans else "(whole file)", rest, -1, lines, lang, lex)
     code = masked[0]
     fixtures, spanned = _fixtures(lines, code, rest) if lang == "py" else ([], set())
-    constants = [] if lang == "feature" else _constants(lines, code, [i for i in rest if i not in spanned], lang)
-    parsed = _File(path, units, code, lang, bodies, constants, outside, fixtures)
-    parsed.drop(parsed.link(constants) | parsed.link(fixtures, fixture=True))
+    setup, regions = _setup_and_helpers(lines, code, rest, ext, lang, spanned)
+    in_helpers = {k for _, first, last in regions for k in range(first, last + 1)}
+    helpers = _helper_constants(lines, regions, set(rest), lang)
+    plain = [i for i in rest if i not in spanned and i not in in_helpers]
+    constants = [] if lang == "feature" else _constants(lines, code, plain, lang, setup)
+    parsed = _File(path, units, code, lang, bodies, constants, outside, fixtures, helpers)
+    parsed.drop(parsed.link(constants) | parsed.link(fixtures, fixture=True) | parsed.link(helpers))
     if outside:
         units.append(outside)
     return parsed
+
+
+def _data_file(path: str, lines: List[str], lex: Lexicon) -> _File:
+    """A fixture, table or snapshot: one unit whose every line is test data."""
+    idxs = [i for i, ln in enumerate(lines) if ln.strip()]
+    if not idxs:
+        return _File(path, [], [], "data", [], [], None)
+    unit = _unit(path, "(data) " + os.path.basename(path), idxs, len(lines), lines, "data", lex)
+    unit.name_tokens = lex.keywords(split_camel(os.path.splitext(os.path.basename(path))[0]).replace("_", " "))
+    return _File(path, [unit], lines, "data", [], [], None)
 
 
 def collect_units(root: str, lex: Lexicon, include: Sequence[str] = (), exclude: Sequence[str] = ()) -> Tuple[List[Unit], int]:

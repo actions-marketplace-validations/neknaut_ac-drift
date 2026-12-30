@@ -6,6 +6,7 @@ Vietnamese, and a small glossary bridges the most common domain words.
 """
 from __future__ import annotations
 
+import math
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -231,6 +232,12 @@ _TIME = {
     "year": 31536000,  # 365 days
 }
 _TIME_STEPS = (60, 3600, 86400)  # code may count a longer time in minutes, hours or days
+# Sizes in bytes. Code writes 5 MB as 5 * 1024 * 1024, 5_242_880 or 5_000_000.
+_SIZE = {"byte": 1, "kb": 1024, "kib": 1024, "mb": 1024 ** 2, "mib": 1024 ** 2,
+         "gb": 1024 ** 3, "gib": 1024 ** 3, "tb": 1024 ** 4, "tib": 1024 ** 4}
+_CLOCK_RE = re.compile(r"(?<![\w.,:])(?P<h>1[0-2]|0?[1-9])(?::(?P<m>[0-5]\d))?\s?(?P<ap>am|pm|a\.m\.|p\.m\.)(?![\w])")
+# 23:50 or 18:00:00 is a time of day, not the numbers 23 and 50 ("T" before it in an ISO timestamp).
+_CLOCK_24_RE = re.compile(r"(?<![\d.,:])(?P<h>[01]?\d|2[0-3]):(?P<m>[0-5]\d)(?::[0-5]\d(?:\.\d+)?)?(?![\d:]|\.\d)")
 _CURRENCY = {"d", "vnd", "dong", "usd", "eur", "gbp", "dollar", "euro"}
 _HAS_CENTS = {"$", "€", "£", "usd", "eur", "gbp", "dollar", "euro"}  # code often keeps these in cents
 
@@ -281,6 +288,8 @@ class Num:
 
     def written(self, value: float) -> str:
         """``value`` written the way this number was: 500k -> 300k, 500.000 -> 300.000."""
+        if self.unit == "clock":
+            return f"{int(value)}:{round(value % 1 * 60):02d}"
         return format_like(self.raw, value / self.scale) + self.suffix
 
     @property
@@ -290,12 +299,12 @@ class Num:
 
     @property
     def kind(self) -> str:
-        return "%" if self.unit == "%" else "time" if self.unit in _TIME else ""
+        return "%" if self.unit == "%" else "time" if self.unit in _TIME else "size" if self.unit in _SIZE else ""
 
     @property
     def quantity(self) -> float:
-        """The value in a common unit, so that 1 hour equals 60 minutes."""
-        return self.value * _TIME[self.unit] if self.unit in _TIME else self.value
+        """The value in a common unit, so that 1 hour equals 60 minutes and 1 GB 1024 MB."""
+        return self.value * _TIME.get(self.unit, _SIZE.get(self.unit, 1))
 
     def same_as(self, other: "Num") -> bool:
         if self.kind == other.kind:
@@ -310,7 +319,7 @@ class Num:
         """
         if self.kind != new.kind:
             return None
-        if self.kind != "time" or not self.quantity:
+        if self.kind not in ("time", "size") or not self.quantity:
             return new.value * factor
         value = self.value * factor * new.quantity / self.quantity
         return value if is_int(value) or self.unit == new.unit else None
@@ -323,6 +332,10 @@ class Num:
             return text + "%"
         if self.unit in _TIME:
             return f"{text} {self.unit}"
+        if self.unit in _SIZE:
+            return f"{text} {self.unit if self.unit == 'byte' else self.unit.upper()}"
+        if self.unit == "clock":
+            return f"{int(self.value)}:{round(self.value % 1 * 60):02d}"
         return text
 
 
@@ -335,7 +348,7 @@ def _unit_key(unit: str) -> str:
     if unit.endswith("s") and len(unit) > 2:
         candidates.append(unit[:-1])
     for cand in candidates:
-        if cand in _SCALE or cand in _TIME or cand in _CURRENCY:
+        if cand in _SCALE or cand in _TIME or cand in _CURRENCY or cand in _SIZE:
             return cand
     return ""
 
@@ -356,6 +369,15 @@ def _make_num(raw: str, base: float, unit: str, suffix: str = "", cents: bool = 
         value = base * scale
         add(value, 1.0)
         add(base, 1 / scale)
+    elif unit in _SIZE:
+        size = _SIZE[unit]
+        value = base
+        add(base, 1.0)
+        add(base * size, size)  # bytes, counted in 1024s
+        decimal = 1000 ** round(math.log(size, 1024)) if size > 1 else 1
+        add(base * decimal, decimal)  # bytes, counted in 1000s
+        if size >= 1024 ** 2:
+            add(base * 1024, 1024.0)  # 5 MB as 5120 KB
     elif unit in _TIME:
         secs = _TIME[unit]
         value = base
@@ -375,9 +397,38 @@ def _make_num(raw: str, base: float, unit: str, suffix: str = "", cents: bool = 
                suffix=suffix if (unit == "%" or unit in _SCALE) else "")
 
 
+_TIME_WORDS = {0.001: ("ms", "millisecond"), 1: ("sec", "second"), 60: ("min", "minute"), 3600: ("hr", "hour"),
+               86400: ("day",), 604800: ("week",)}
+_SIZE_WORDS = {1: ("byte",), 1024: ("kb", "kib"), 1024 ** 2: ("mb", "mib"), 1024 ** 3: ("gb", "gib")}
+UNIT_WORDS = {w for words in (*_TIME_WORDS.values(), *_SIZE_WORDS.values()) for w in words}
+
+
+def counted_in(num: "Num", factor: float) -> Tuple[str, ...]:
+    """The unit a literal equal to ``num.value * factor`` is counted in: 2 weeks as 14 is in days."""
+    if num.unit in _TIME:
+        secs = _TIME[num.unit] / factor
+        return next((words for s, words in _TIME_WORDS.items() if close(s, secs)), ())
+    if num.unit in _SIZE:
+        size = _SIZE[num.unit] / factor
+        return next((words for s, words in _SIZE_WORDS.items() if abs(size / s - 1) < 0.05), ())
+    return ()
+
+
+def _clock_numbers(folded: str) -> Iterator[Tuple[int, int, Num]]:
+    """6 pm is 18:00: code writes it as time(18, 0), "18:00" or 18 * 60 minutes."""
+    found = [(m, int(m.group("h")) % 12 + (12 if m.group("ap").startswith("p") else 0)) for m in _CLOCK_RE.finditer(folded)]
+    found += [(m, int(m.group("h"))) for m in _CLOCK_24_RE.finditer(folded)]
+    for m, hour in found:
+        minute = int(m.group("m") or 0)
+        value = hour + minute / 60
+        alts = ((value, 1.0), (hour * 60 + minute, 60.0), ((hour * 60 + minute) * 60, 3600.0))
+        yield m.start(), m.end(), Num(raw=f"{hour}:{minute:02d}", value=value, unit="clock", alts=alts)
+
+
 def _find_numbers(folded: str, text: str = "") -> Iterator[Tuple[int, int, Num]]:
     """(start, end, number) including the unit when it is one we know, in order."""
-    found = sorted([*_digit_numbers(folded), *_word_numbers(folded, text)], key=lambda x: x[0])
+    found = sorted([*_clock_numbers(folded), *_digit_numbers(folded), *_word_numbers(folded, text)],
+                   key=lambda x: x[0])
     last = -1
     for start, end, num in found:
         if start >= last:
@@ -459,7 +510,14 @@ def format_num(value: float) -> str:
 
 
 def format_like(raw: str, value: float) -> str:
-    """Write ``value`` the way ``raw`` was written: 500_000 -> 300_000, 500.000 -> 300.000."""
+    """Write ``value`` the way ``raw`` was written: 500_000 -> 300_000, 500.000 -> 300.000,
+    5 * 1024 * 1024 -> 10 * 1024 * 1024."""
+    if "*" in raw:
+        first, *others = [p.strip() for p in raw.split("*")]
+        rest = math.prod(float(p.replace("_", "")) for p in others)
+        if rest and is_int(value / rest):
+            return " * ".join([format_like(first, value / rest), *others])
+        raw = first
     both = re.search(r"\d([.,])\d{3}(?!\1)[.,](\d+)$", raw)
     if both:  # 1,500.50 or 1.500,50
         text = f"{value:,.{len(both.group(2))}f}"
@@ -555,6 +613,9 @@ _CODE_NUM_RE = re.compile(
 )
 
 
+_CODE_PRODUCT_RE = re.compile(r"(?<![\w.$*])\d[\d_]*(?:\.\d+)?(?:\s*\*\s*\d[\d_]*(?:\.\d+)?)+(?![\w.]|\s*[*/])")
+
+
 def code_literals(line: str, comment: str) -> Tuple[List[Tuple[str, float]], List[str]]:
     """Numeric and string literals on one line of code, ignoring the trailing comment."""
     strings: List[str] = []
@@ -569,6 +630,13 @@ def code_literals(line: str, comment: str) -> Tuple[List[Tuple[str, float]], Lis
         if idx >= 0:
             rest = rest[:idx]
     nums: List[Tuple[str, float]] = []
+    for m in _CODE_PRODUCT_RE.finditer(rest):  # 30 * 60, 5 * 1024 * 1024
+        try:
+            value = math.prod(float(p.replace("_", "")) for p in m.group(0).split("*"))
+        except ValueError:
+            continue
+        if value <= MAX_NUMBER:
+            nums.append((re.sub(r"\s*\*\s*", " * ", m.group(0)), value))
     for m in _CODE_NUM_RE.finditer(rest):
         raw = m.group(1)
         try:

@@ -67,3 +67,13 @@ class ReportTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NothingScannedTests(unittest.TestCase):
+    def test_warns_instead_of_reassuring(self):
+        with tempfile.TemporaryDirectory() as root:
+            res = analyze("- Orders from $50 get free shipping.", "- Orders from $35 get free shipping.", root)
+        text = render_text(res)
+        self.assertIn("warning: no test files were found", text)
+        self.assertNotIn("no test seems to assert", text)
+        self.assertIn("[!WARNING]", render_markdown(res))

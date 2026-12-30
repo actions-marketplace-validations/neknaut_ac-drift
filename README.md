@@ -128,14 +128,21 @@ inserting a criterion and renumbering the rest is fine. If the document has an "
 | `$1,500` | `FREE_FROM = 1_500`, used in the test or imported from a test helper | value |
 | `$50` | a row `{50, 0},` in a table-driven test | value |
 | `$50` | a pytest fixture `return order(total=50)`, in the file or a `conftest.py` | value |
+| `$50` | `self.cart = Cart(total=50)` in `setUp`, `beforeEach`, `@BeforeEach` or RSpec `let` | value |
+| `$50` | a helper `def make_cart(total=50)` that the test calls | value |
+| `$50` | `tests/fixtures/order.json`, an `it.each` table, a Jest snapshot | value |
+| `5 MB`, `6 pm`, `2 weeks` | `5 * 1024 * 1024`, `time(18, 0)`, `RETURN_DAYS == 14` | value |
 | `Guests can check out` | `test_anonymous_purchase` | word |
 | a condition added: `… on their first order` | tests of the old, wider rule | meaning |
 | numbers in messages | `'Free shipping over $1.5k'` → suggests `$1k` | value |
 | `$50` → `$35` | `Decimal("50.00")` → suggests `35.00` | value |
 
-It reads tests in Python, JavaScript/TypeScript, Go, Java, Kotlin, C#, Ruby, PHP, Rust,
-Swift, Scala, Dart and Gherkin `.feature` files, and splits them into individual tests,
-so each finding points at one test, not one file.
+It reads tests in Python, JavaScript/TypeScript, Go, Java, Kotlin, Groovy (Spock), C#, Ruby,
+Elixir, PHP, Rust (also `#[cfg(test)]` modules next to the code), C/C++ (GoogleTest, Catch2),
+Swift, Scala, Dart and Gherkin `.feature` files, plus test data in `fixtures/` and `testdata/`
+folders, and splits them into individual tests, so each finding points at one test, not one file.
+`User(age=50)` does not count for "orders from $50": a number bound to a name that cannot hold
+the criterion's amount, percentage, duration or size is left out.
 
 ### Criteria in another language
 
@@ -187,8 +194,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
       - uses: neknaut/ac-drift@v0
         with:
           ac-files: docs/stories/checkout.md docs/stories/refunds.md
@@ -220,8 +225,9 @@ Or copy [`skills/ac-drift`](skills/ac-drift) into `.claude/skills/`.
 
 ## Limits
 
-- It matches literals and words. It does not run or understand your code. Constants and
-  pytest fixtures are followed within test files, not through values computed by functions.
+- It matches literals and words. It does not run or understand your code. Constants, pytest
+  fixtures, setup code and helper functions are followed within test files, not through values
+  computed at run time or by product code.
 - Common synonyms are built in (guest = anonymous, checkout = purchase, cart = basket …). If
   your code uses its own words, map them with `--glossary`, or let the skill look for them.
 - A rewrite with no numbers, strings or distinctive words in common gives little to match.

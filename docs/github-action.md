@@ -43,9 +43,7 @@ jobs:
   ac-drift:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0   # the old version comes from the PR base
+      - uses: actions/checkout@v7   # the PR base is fetched when the checkout lacks it
       - uses: neknaut/ac-drift@v0
         with:
           ac-files: docs/stories/checkout.md docs/stories/refunds.md

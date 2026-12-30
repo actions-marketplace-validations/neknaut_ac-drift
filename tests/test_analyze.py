@@ -326,3 +326,126 @@ class FixtureTests(unittest.TestCase):
         src = ("@pytest.fixture\ndef threshold_order():\n    return order(total=50)\n\n"
                "def test_free_shipping_label(threshold):\n    assert label(threshold_order) == 'x'\n")
         self.assertNotIn("test_free_shipping_label", [h[1] for h in self.hits({"tests/test_shipping.py": src})])
+
+
+SHIP_OLD, SHIP_NEW = "- Orders from $50 get free shipping.", "- Orders from $35 get free shipping."
+
+
+def flagged(files, old=SHIP_OLD, new=SHIP_NEW, **kw):
+    return [f.test for f in run_on(files, old, new, **kw).findings()]
+
+
+class SetupAndHelperTests(unittest.TestCase):
+    """Values in setup code and helper functions count at the tests that use them."""
+
+    def test_unittest_setup_and_later_calls_on_the_same_object(self):
+        src = ("import unittest\nclass ShippingTest(unittest.TestCase):\n    def setUp(self):\n"
+               "        self.cart = Cart()\n        self.cart.add(Item(price=50))\n\n"
+               "    def test_free_shipping(self):\n        self.assertEqual(self.cart.shipping, 0)\n")
+        res = run_on({"tests/test_s.py": src}, SHIP_OLD, SHIP_NEW)
+        self.assertEqual([f.test for f in res.findings()], ["test_free_shipping"])
+        self.assertIn("[cart: setup line 5]", res.findings()[0].hits[0].code)  # where the 50 is
+
+    def test_setup_in_other_languages(self):
+        files = {
+            "tests/s.test.js": "let cart;\nbeforeEach(() => {\n  cart = new Cart({ total: 50 });\n});\n\n"
+                               "test('free shipping', () => {\n  expect(cart.shipping).toBe(0);\n});\n",
+            "src/test/java/ShippingTest.java": "class ShippingTest {\n  private Cart cart;\n  @BeforeEach\n  void setUp() {\n"
+                                               "    cart = new Cart(50);\n  }\n  @Test\n  void freeShipping() {\n"
+                                               "    assertEquals(0, cart.shipping());\n  }\n}\n",
+            "spec/shipping_spec.rb": "describe Shipping do\n  let(:cart) { Cart.new(total: 50) }\n\n  it 'is free' do\n"
+                                     "    expect(cart.shipping).to eq(0)\n  end\nend\n",
+            "tests/ShippingTests.cs": "public class ShippingTests {\n  private Cart _cart;\n  [SetUp]\n  public void Init() {\n"
+                                      "    _cart = new Cart(50);\n  }\n  [Test]\n  public void FreeShipping() {\n"
+                                      "    Assert.AreEqual(0, _cart.Shipping);\n  }\n}\n",
+        }
+        for path, src in files.items():
+            self.assertEqual(len(flagged({path: src})), 1, path)
+
+    def test_helper_functions(self):
+        for path, src in {
+            "tests/test_s.py": "def make_cart(total=50):\n    return Cart(total)\n\n"
+                               "def test_free_shipping():\n    assert make_cart().shipping == 0\n",
+            "tests/s.test.js": "const makeCart = (total = 50) => new Cart({ total });\n\n"
+                               "test('free shipping', () => {\n  expect(makeCart().shipping).toBe(0);\n});\n",
+            "src/test/java/ShippingTest.java": "class ShippingTest {\n  private Cart cartOf() {\n    return new Cart(50);\n  }\n"
+                                               "  @Test\n  void freeShipping() {\n    assertEquals(0, cartOf().shipping());\n  }\n}\n",
+            "shipping/shipping_test.go": "package shipping\n\nfunc newCart() Cart {\n\treturn Cart{Total: 50}\n}\n\n"
+                                         "func TestFreeShipping(t *testing.T) {\n\tif newCart().Shipping() != 0 {\n"
+                                         "\t\tt.Errorf(\"want free\")\n\t}\n}\n",
+        }.items():
+            self.assertEqual(len(flagged({path: src})), 1, path)
+
+    def test_helper_imported_from_another_test_file(self):
+        files = {"tests/factories.py": "def make_cart(total=50):\n    return Cart(total)\n",
+                 "tests/test_s.py": "from tests.factories import make_cart\n\n"
+                                    "def test_free_shipping():\n    assert make_cart().shipping == 0\n"}
+        self.assertEqual(flagged(files), ["test_free_shipping"])
+
+    def test_unused_helper_is_not_given_to_tests(self):
+        src = "def unused(total=50):\n    return Cart(total)\n\ndef test_free_shipping():\n    assert add(1, 2) == 3\n"
+        self.assertEqual(flagged({"tests/test_s.py": src}), [])
+
+
+class BoundNameTests(unittest.TestCase):
+    """A literal bound to a name such as age=50 is about that name."""
+
+    def test_a_name_that_cannot_hold_the_amount(self):
+        for code in ("assert User(age=50).can_order()", "assert fetch_orders(timeout=50).ok",
+                     "assert list_orders({'page_size': 50}).ok"):
+            self.assertEqual(flagged({"tests/test_o.py": f"def test_user_can_order():\n    {code}\n"}), [], code)
+
+    def test_the_name_counts_when_the_criterion_has_no_unit(self):
+        src = "def test_children_ride_free():\n    assert fare(age=30) == 0\n"
+        self.assertEqual(flagged({"tests/test_age.py": src}, "- Riders less than 30 ride free.",
+                                 "- Riders less than 31 ride free."), ["test_children_ride_free"])
+        src = "def test_session_expires():\n    assert Session(timeout_minutes=30).expired_after(31)\n"
+        self.assertEqual(flagged({"tests/test_s.py": src}, "- Sessions expire after 30 minutes.",
+                                 "- Sessions expire after 15 minutes."), ["test_session_expires"])
+
+    def test_every_occurrence_must_be_bound(self):
+        src = "def test_orders_page():\n    assert len(list_orders(page_size=50)) == 50\n"
+        self.assertEqual(flagged({"tests/test_o.py": src}), ["test_orders_page"])
+
+
+class UnitTests(unittest.TestCase):
+    def test_duration_with_its_unit_in_the_name(self):
+        src = ("def test_return_window():\n    assert RETURN_DAYS == 14\n\n"
+               "def test_upload_limit():\n    assert MAX_UPLOAD_MB == 14\n")
+        res = run_on({"tests/test_r.py": src}, "- Returns are accepted within 2 weeks.",
+                     "- Returns are accepted within 30 days.", min_confidence="low")
+        self.assertEqual([f.test for f in res.findings()], ["test_return_window"])
+        self.assertEqual(res.changes[0].removed_words, [])  # "week" left with the number
+
+    def test_a_name_in_another_unit(self):
+        src = ("def test_ttl_in_seconds():\n    assert CODE_TTL_SECONDS == 1800\n\n"
+               "def test_ttl_wrong_unit():\n    assert CODE_TTL_SECONDS == 30\n")
+        self.assertEqual(flagged({"tests/test_c.py": src}, "- Codes expire after 30 minutes.",
+                                 "- Codes expire after 15 minutes.", min_confidence="low"), ["test_ttl_in_seconds"])
+
+    def test_size_as_a_product(self):
+        src = "def test_upload_limit():\n    assert MAX_UPLOAD == 5 * 1024 * 1024\n"
+        res = run_on({"tests/test_u.py": src}, "- Uploads up to 5 MB are accepted.", "- Uploads up to 10 MB are accepted.")
+        self.assertEqual([f.test for f in res.findings()], ["test_upload_limit"])
+        self.assertIn("5 * 1024 * 1024 → 10 * 1024 * 1024", res.findings()[0].hits[0].suggest)
+
+    def test_time_of_day(self):
+        src = "def test_support_hours():\n    assert closes_at() == time(18, 0)\n"
+        res = run_on({"tests/test_s.py": src}, "- Support is open until 6 pm.", "- Support is open until 8 pm.")
+        self.assertEqual([(f.test, f.hits[0].suggest) for f in res.findings()], [("test_support_hours", "18 → 20")])
+        src = "def test_support_hours():\n    assert CLOSING == '18:00'\n"
+        res = run_on({"tests/test_s.py": src}, "- Support is open until 6 pm.", "- Support is open until 8 pm.")
+        self.assertEqual([f.hits[0].suggest for f in res.findings()], ["18:00 → 20:00"])
+
+
+class DataFileTests(unittest.TestCase):
+    def test_fixtures_tables_and_snapshots(self):
+        for path, body in {
+            "tests/fixtures/free_shipping.json": '{"total": 50, "expected_fee": 0}\n',
+            "tests/cases/shipping.yaml": "- name: free shipping at threshold\n  total: 50\n  fee: 0\n",
+            "__tests__/__snapshots__/cart.test.js.snap": 'exports[`cart free shipping 1`] = `"Free shipping from $50"`;\n',
+        }.items():
+            self.assertEqual(flagged({path: body}), ["(data) " + os.path.basename(path)], path)
+
+    def test_unrelated_fixture(self):
+        self.assertEqual(flagged({"tests/fixtures/users.json": '{"name": "Ann", "age": 50}\n'}), [])

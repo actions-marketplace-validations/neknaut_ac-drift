@@ -107,6 +107,40 @@ class CliTests(unittest.TestCase):
         self.assertEqual(cm.exception.code, 2)
 
     @unittest.skipIf(shutil.which("git") is None, "git not installed")
+    def test_shallow_clone_fetches_the_old_version(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = os.path.realpath(tmp)  # the long name on Windows, not RUNNER~1
+            origin = os.path.join(tmp, "origin")
+
+            def git(*a, cwd=origin):
+                out = subprocess.run(["git", *a], cwd=cwd, capture_output=True, text=True)
+                self.assertEqual(out.returncode, 0, f"git {' '.join(a)}: {out.stderr}")
+                return out.stdout.strip()
+
+            os.makedirs(origin)
+            git("init", "-q")
+            git("config", "user.email", "t@example.com")
+            git("config", "user.name", "t")
+            shutil.copytree(os.path.join(DEMO, "tests"), os.path.join(origin, "tests"))
+            shutil.copy(V1, os.path.join(origin, "story.md"))
+            git("add", ".")
+            git("commit", "-qm", "v1")
+            base = git("rev-parse", "HEAD")
+            shutil.copy(V2, os.path.join(origin, "story.md"))
+            git("commit", "-qam", "v2")
+            for n, ref in enumerate(("HEAD~1", base)):
+                clone = os.path.join(tmp, f"clone{n}")  # git's read-only files make rmtree fail on Windows
+                # --no-local: a path clone that honours --depth, as a remote one does
+                git("clone", "-q", "--no-local", "--depth", "1", origin, clone, cwd=tmp)
+                self.assertEqual(git("rev-parse", "--is-shallow-repository", cwd=clone), "true")
+                code, out = run("--ac", os.path.join(clone, "story.md"), "--base", ref, "--repo", clone, "-f", "json")
+                self.assertEqual(json.loads(out)["summary"]["high"], 2, ref)
+            with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as cm:
+                main(["--ac", os.path.join(clone, "story.md"), "--base", "0" * 40, "--repo", clone])
+            self.assertEqual(cm.exception.code, 2)
+            self.assertIn("shallow clone", err.getvalue())
+
+    @unittest.skipIf(shutil.which("git") is None, "git not installed")
     def test_git_mode(self):
         with tempfile.TemporaryDirectory() as tmp:
             def git(*a):
