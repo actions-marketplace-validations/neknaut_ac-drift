@@ -73,6 +73,26 @@ class ActionTests(unittest.TestCase):
         self.run_action(annotations="false", **files)
         self.assertNotIn("::warning", self.stdout)
 
+    def test_no_annotation_outside_the_checkout(self):
+        files = dict(old=os.path.join(DEMO, "ac", "v1.md"), new=os.path.join(DEMO, "ac", "v2.md"))
+        with mock.patch.dict(os.environ, {"GITHUB_WORKSPACE": self.tmp.name}):
+            code, out = self.run_action(**files)  # ../ from the workspace
+        self.assertEqual((code, out["findings"]), (0, "4"))
+        self.assertNotIn("::warning", self.stdout)
+        # Windows cannot express a path on another drive relative to the workspace.
+        relpath = os.path.relpath
+
+        def other_drive(path, start=os.curdir):
+            if start == self.tmp.name:
+                raise ValueError("path is on mount 'C:', start on mount 'D:'")
+            return relpath(path, start)
+
+        with mock.patch.dict(os.environ, {"GITHUB_WORKSPACE": self.tmp.name}), \
+                mock.patch.object(os.path, "relpath", side_effect=other_drive):
+            code, out = self.run_action(**files)
+        self.assertEqual((code, out["findings"]), (0, "4"))
+        self.assertNotIn("::warning", self.stdout)
+
     def test_include_exclude_and_glossary(self):
         with tempfile.TemporaryDirectory() as repo:
             os.makedirs(os.path.join(repo, "checks"))

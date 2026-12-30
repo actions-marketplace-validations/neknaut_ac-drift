@@ -160,7 +160,10 @@ def annotations(results: Sequence[Tuple[str, Result]], repo: str) -> List[str]:
     ranked = sorted(places.items(), key=lambda item: (-max(s for s, _, _ in item[1]), item[0]))
     out: List[str] = []
     for (path, line), found in ranked[:ANNOTATION_LIMIT]:
-        full = os.path.relpath(os.path.join(folder, path), root).replace(os.sep, "/")
+        try:
+            full = os.path.relpath(os.path.join(folder, path), root).replace(os.sep, "/")
+        except ValueError:  # on another drive than the checkout (Windows)
+            continue
         if full.startswith("../"):
             continue  # outside the checkout: GitHub could not place it
         found.sort(key=lambda item: -item[0])
