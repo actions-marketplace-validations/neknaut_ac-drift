@@ -109,10 +109,13 @@ class CliTests(unittest.TestCase):
     @unittest.skipIf(shutil.which("git") is None, "git not installed")
     def test_shallow_clone_fetches_the_old_version(self):
         with tempfile.TemporaryDirectory() as tmp:
+            tmp = os.path.realpath(tmp)  # the long name on Windows, not RUNNER~1
             origin, clone = os.path.join(tmp, "origin"), os.path.join(tmp, "clone")
 
             def git(*a, cwd=origin):
-                return subprocess.run(["git", *a], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+                out = subprocess.run(["git", *a], cwd=cwd, capture_output=True, text=True)
+                self.assertEqual(out.returncode, 0, f"git {' '.join(a)}: {out.stderr}")
+                return out.stdout.strip()
 
             os.makedirs(origin)
             git("init", "-q")
@@ -125,10 +128,11 @@ class CliTests(unittest.TestCase):
             base = git("rev-parse", "HEAD")
             shutil.copy(V2, os.path.join(origin, "story.md"))
             git("commit", "-qam", "v2")
-            url = "file:///" + origin.replace(os.sep, "/").lstrip("/")  # file:///tmp/x, file:///C:/x
             for ref in ("HEAD~1", base):
                 shutil.rmtree(clone, ignore_errors=True)
-                git("clone", "-q", "--depth", "1", url, clone, cwd=tmp)
+                # --no-local: a path clone that honours --depth, as a remote one does
+                git("clone", "-q", "--no-local", "--depth", "1", origin, clone, cwd=tmp)
+                self.assertEqual(git("rev-parse", "--is-shallow-repository", cwd=clone), "true")
                 code, out = run("--ac", os.path.join(clone, "story.md"), "--base", ref, "--repo", clone, "-f", "json")
                 self.assertEqual(json.loads(out)["summary"]["high"], 2, ref)
             with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as cm:
