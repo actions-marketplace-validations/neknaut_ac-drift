@@ -7,9 +7,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 import run as benchmark  # noqa: E402
 
 # Mistakes we know about. Fixing one, or making a new one, must be a visible change here.
-KNOWN = [
-    "wrong   limit moved by one, tests already updated: rejects shorter passwords",
-]
+KNOWN: list = []
 
 
 class BenchmarkTests(unittest.TestCase):

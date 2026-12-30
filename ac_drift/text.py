@@ -317,7 +317,8 @@ class Num:
 
     @property
     def label(self) -> str:
-        text = format_num(self.value)
+        # Digits written without grouping stay that way: a year is 2026, not 2,026.
+        text = self.raw if self.scale == 1 and self.raw.isdigit() else format_num(self.value)
         if self.unit == "%":
             return text + "%"
         if self.unit in _TIME:

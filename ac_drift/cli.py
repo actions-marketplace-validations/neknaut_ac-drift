@@ -29,6 +29,10 @@ def _decode(data: bytes, name: str) -> str:
 
 
 def _read(path: str) -> str:
+    if path == "-":
+        stream = getattr(sys.stdin, "buffer", None)
+        data = stream.read() if stream is not None else sys.stdin.read().encode("utf-8")
+        return _decode(data, "standard input")
     try:
         with open(path, "rb") as fh:
             data = fh.read()
@@ -102,12 +106,13 @@ def build_parser() -> argparse.ArgumentParser:
         description="Find tests that still assert acceptance criteria that have changed.",
         epilog="examples:\n"
                "  ac-drift story-v1.md story-v2.md --repo .\n"
+               "  git show main:docs/checkout.md | ac-drift - docs/checkout.md\n"
                "  ac-drift --ac docs/checkout.md --base origin/main --format md\n"
                "  ac-drift --issue acme/shop#42 --repo .",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    p.add_argument("old", nargs="?", help="file with the old acceptance criteria")
-    p.add_argument("new", nargs="?", help="file with the new acceptance criteria")
+    p.add_argument("old", nargs="?", help="file with the old acceptance criteria (- reads standard input)")
+    p.add_argument("new", nargs="?", help="file with the new acceptance criteria (- reads standard input)")
     p.add_argument("--ac", metavar="FILE", help="AC file tracked in git: compare --base with the working tree (or --head)")
     p.add_argument("--base", default="HEAD", metavar="REF", help="git ref holding the old AC (default: HEAD)")
     p.add_argument("--head", metavar="REF", help="git ref holding the new AC (default: the file on disk)")
@@ -145,6 +150,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     sources = sum(bool(x) for x in (args.ac, args.issue, args.old or args.new))
     if sources > 1:
         parser.error("use only one of: OLD NEW, --ac FILE, --issue REF")
+    if args.old == "-" and args.new == "-":
+        parser.error("only one of OLD and NEW can be - (standard input)")
     try:
         old_texts, new_text = _load(parser, args)
     except InputError as exc:

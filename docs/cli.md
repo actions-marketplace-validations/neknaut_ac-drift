@@ -10,7 +10,7 @@ ac-drift --issue OWNER/REPO#N [--issue-old WHICH] [options]
 
 | Option | |
 |---|---|
-| `OLD NEW` | two files |
+| `OLD NEW` | two files; either one can be `-` to read standard input (`git show main:docs/checkout.md \| ac-drift - docs/checkout.md`) |
 | `--ac FILE` | a file tracked in git; the old version comes from `--base` (default `HEAD`), the new one from the working tree or `--head REF` |
 | `--issue REF` | a GitHub issue or pull request (`owner/repo#42` or its URL) and its edit history |
 | `--issue-old WHICH` | `all` (default: every earlier version), `previous` (the version before the last edit), `first`, or a date such as `2026-12-01` |

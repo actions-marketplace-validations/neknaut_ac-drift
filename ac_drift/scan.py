@@ -4,7 +4,7 @@ from __future__ import annotations
 import fnmatch
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Iterator, List, Optional, Sequence, Set, Tuple
 
 from .text import CODE_STR_RE, Lexicon, Num, code_literals, fold, parse_numbers, quoted_strings, split_camel
@@ -32,6 +32,25 @@ ASSERT_RE = re.compile(
     r"Equal\w*|Errorf|Fatalf|is_expected|eq)\b|===?|!==?"
 )
 _FEATURE_STRONG = re.compile(r"^\s*(?:Then|And|But)\b|^\s*\|")
+# One row of a table of test data inside a test: {50, 0},  (50, 0),  [50, 0],  {total: 50, want: 0},
+_ROW_RE = re.compile(r"^\s*[\[{(](?P<inner>.*)[\]})]\s*,?\s*$")
+_ROW_KEY = re.compile(r"(?<![\w.])[A-Za-z_]\w*\s*[:=](?![:=])")
+_ROW_WORDS = re.compile(r"(?<![\w.])(?:true|false|True|False|null|nil|None|undefined)(?![\w.])")
+_ROW_NUM = re.compile(r"(?<![\w.])-?\d[\d_]*(?:\.\d+)?(?:[eE][+-]?\d+)?[a-zA-Z]{0,2}(?![\w.])")
+
+
+def _is_data_row(text: str, comment: str) -> bool:
+    """A line that holds nothing but literals in brackets, as table-driven tests list their cases."""
+    code = CODE_STR_RE.sub('""', text)
+    if comment and comment in code:
+        code = code[:code.index(comment)]
+    m = _ROW_RE.match(code)
+    if not m or "," not in m.group("inner"):
+        return False
+    if not re.search(r"\d|\"\"", m.group("inner")):
+        return False
+    rest = _ROW_NUM.sub(" ", _ROW_WORDS.sub(" ", _ROW_KEY.sub(" ", m.group("inner").replace('""', " "))))
+    return not re.search(r"[^\s\[\]{}(),]", rest)
 
 
 @dataclass
@@ -66,7 +85,7 @@ def is_test_file(rel: str) -> bool:
     stem, ext = os.path.splitext(base)
     if ext not in CODE_EXTS:
         return False
-    if ext == ".feature" or _TEST_STEM.match(stem):
+    if ext == ".feature" or _TEST_STEM.match(stem) or base == "conftest.py":
         return True
     return any(part in TEST_DIRS for part in rel.split("/")[:-1])
 
@@ -380,9 +399,10 @@ def _line(no: int, text: str, strong: bool, lang: str) -> Line:
         string_nums: List[Num] = []
         strong = strong or bool(_FEATURE_STRONG.match(text))
     else:
-        nums, strings = code_literals(text, "#" if lang in ("py", "rb") else "//")
+        comment = "#" if lang in ("py", "rb") else "//"
+        nums, strings = code_literals(text, comment)
         string_nums = [n for s in strings for n in parse_numbers(s)]
-        strong = strong or bool(ASSERT_RE.search(text))
+        strong = strong or bool(ASSERT_RE.search(text)) or _is_data_row(text, comment)
     return Line(no=no, text=text, strong=strong, nums=nums, strings=[(s, fold(s)) for s in strings], string_nums=string_nums)
 
 
@@ -455,6 +475,43 @@ def _constants(lines: List[str], code: List[str], rest: List[int], lang: str) ->
     return out
 
 
+_PY_FIXTURE = re.compile(r"^\s*@(?:[\w.]+\.)?fixture\b")  # @pytest.fixture, @pytest_asyncio.fixture
+_PY_ANY_DEF = re.compile(r"^(\s*)(?:async\s+)?def\s+(\w+)\s*\(")
+_FIXTURE_NAME = re.compile(r"\bname\s*=\s*[\"'](\w+)[\"']")
+
+
+def _fixtures(lines: List[str], code: List[str], rest: List[int]) -> Tuple[List[Constant], Set[int]]:
+    """pytest fixtures and the values they hold, as constants named after the fixture.
+
+    Returns the fixtures and every line they span, so their local variables are not also
+    taken for module constants.
+    """
+    out: List[Constant] = []
+    spanned: Set[int] = set()
+    outside = set(rest)
+    for i in rest:
+        if i in spanned or not _PY_FIXTURE.match(code[i]):
+            continue
+        j = next((k for k in range(i, min(len(lines), i + 30)) if _PY_ANY_DEF.match(code[k])), None)
+        if j is None:
+            continue
+        found = _PY_ANY_DEF.match(code[j])
+        named = _FIXTURE_NAME.search(" ".join(lines[i:j]))  # @pytest.fixture(name="order")
+        indent = len(found.group(1))
+        end = j
+        for k in range(j + 1, len(lines)):
+            if code[k].strip() and _indent(code[k]) <= indent:
+                break
+            if lines[k].strip():
+                end = k
+        spanned.update(range(i, end + 1))
+        data = [_line(k + 1, lines[k], True, "py") for k in range(i, end + 1) if k in outside and k != j]
+        data = [ln for ln in data if ln.nums or ln.strings]
+        if data:
+            out.append(Constant(named.group(1) if named else found.group(2), data))
+    return out, spanned
+
+
 @dataclass
 class _File:
     path: str
@@ -464,9 +521,21 @@ class _File:
     bodies: List[int]  # for each test unit, the index of its first body line
     constants: List[Constant]
     outside: Optional[Unit]  # lines that belong to no test
+    fixtures: List[Constant] = field(default_factory=list)  # pytest fixtures with test data
 
-    def link(self, constants: List[Constant], source: str = "") -> Set[int]:
-        """Give each test the values of the constants it uses. Returns the source lines used."""
+    def params(self, body: int) -> str:
+        """The parameters of the Python test whose ``def`` is on line index ``body``."""
+        text = self.code[body].split("(", 1)[-1]
+        depth = self.code[body].count("(") - self.code[body].count(")")
+        k = body
+        while depth > 0 and k + 1 < len(self.code):
+            k += 1
+            text += " " + self.code[k]
+            depth += self.code[k].count("(") - self.code[k].count(")")
+        return text
+
+    def link(self, constants: List[Constant], source: str = "", fixture: bool = False) -> Set[int]:
+        """Give each test the values of the constants (or fixtures) it uses. Returns the source lines used."""
         used: Set[int] = set()
         for const in constants:
             use = re.compile(r"(?:(?<![\w.])|(?<=self\.)|(?<=this\.)|(?<=\b" + re.escape(source or const.name) + r"\.))"
@@ -477,13 +546,14 @@ class _File:
                 defs = [_definition(c) for c in code]
                 if any(d and d.group("name") == const.name for d in defs):
                     continue  # a local variable hides it
-                if self.lang == "py" and use.search(code[body - first].split("(", 1)[-1]):
-                    continue  # so does a parameter
+                requested = self.lang == "py" and bool(use.search(self.params(body)))
+                if requested != fixture:
+                    continue  # a parameter hides a constant; a fixture is only given to tests that ask for it
                 at = [ln for ln, c in zip(unit.lines, code) if use.search(c)]
                 if not at:
                     continue
                 line = next((ln for ln in at if ln.strong), at[0])
-                where = f"{source} line" if source else "line"
+                where = " ".join(part for part in (source, "fixture" if fixture else "", "line") if part)
                 line.note += f"  [{const.name}: {where} {const.lines[0].no}]"
                 for ln in const.lines:
                     line.nums = line.nums + ln.nums
@@ -500,7 +570,20 @@ class _File:
 
 
 def _link_files(files: List[_File]) -> None:
-    """Follow constants that a test file imports from another test file, such as tests/constants.py."""
+    """Follow constants that a test file imports from another test file, such as tests/constants.py,
+    and pytest fixtures from a conftest.py to the tests below it."""
+    conftests = [f for f in files if os.path.basename(f.path) == "conftest.py" and f.fixtures]
+    given = {id(f): {c.name for c in f.fixtures} for f in files}  # pytest uses the nearest definition
+    for helper in sorted(conftests, key=lambda f: -f.path.count("/")):
+        folder = os.path.dirname(helper.path)
+        used: Set[int] = set()
+        for user in files:
+            if user is helper or user.lang != "py" or (folder and not user.path.startswith(folder + "/")):
+                continue
+            fixtures = [c for c in helper.fixtures if c.name not in given[id(user)]]
+            given[id(user)] |= {c.name for c in fixtures}
+            used |= user.link(fixtures, "conftest", fixture=True)
+        helper.drop(used)
     for helper in files:
         stem = os.path.splitext(os.path.basename(helper.path))[0]
         if not helper.constants or stem in ("index", "__init__"):
@@ -552,9 +635,10 @@ def _parse(path: str, text: str, lex: Lexicon) -> _File:
     if rest:
         outside = _unit(path, "(module level)" if spans else "(whole file)", rest, -1, lines, lang, lex)
     code = masked[0]
-    constants = [] if lang == "feature" else _constants(lines, code, rest, lang)
-    parsed = _File(path, units, code, lang, bodies, constants, outside)
-    parsed.drop(parsed.link(constants))
+    fixtures, spanned = _fixtures(lines, code, rest) if lang == "py" else ([], set())
+    constants = [] if lang == "feature" else _constants(lines, code, [i for i in rest if i not in spanned], lang)
+    parsed = _File(path, units, code, lang, bodies, constants, outside, fixtures)
+    parsed.drop(parsed.link(constants) | parsed.link(fixtures, fixture=True))
     if outside:
         units.append(outside)
     return parsed

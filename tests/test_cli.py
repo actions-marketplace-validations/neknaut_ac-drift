@@ -42,6 +42,18 @@ class CliTests(unittest.TestCase):
         _, out = run(V1, V2, "--repo", DEMO, "--min-confidence", "high", "-f", "json")
         self.assertEqual(json.loads(out)["summary"]["findings"], 2)
 
+    def test_criteria_from_standard_input(self):
+        with open(V1, "rb") as fh:
+            stdin = io.TextIOWrapper(io.BytesIO(fh.read()), encoding="utf-8")
+        with unittest.mock.patch("sys.stdin", stdin):
+            code, out = run("-", V2, "--repo", DEMO)
+        self.assertEqual(code, 0)
+        self.assertIn("test_free_shipping_at_threshold", out)
+        with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as cm:
+            main(["-", "-", "--repo", DEMO])
+        self.assertEqual(cm.exception.code, 2)
+        self.assertIn("standard input", err.getvalue())
+
     def test_color(self):
         self.assertIn("\x1b[", run(V1, V2, "--repo", DEMO, "--color", "always")[1])
         self.assertNotIn("\x1b[", run(V1, V2, "--repo", DEMO, "--color", "never")[1])

@@ -44,18 +44,23 @@ Each file is split into individual tests: Python `def test_*` (with decorators s
 Go `func Test*`, methods annotated with `@Test`, `[Fact]`, `#[test]` and similar, RSpec
 `it … do`, and Gherkin scenarios.
 Lines outside any test form one extra unit, "(module level)", for shared constants and
-fixtures.
+fixtures. `conftest.py` files are scanned too, wherever they are.
 
 For every line it extracts numeric literals (`1_500`, `1.5e3`, `1500L`), string literals,
 and numbers written inside strings (`'Free shipping over $1.5k'`). A line is *strong* when
 it is an assertion (`assert`, `expect`, `toBe`, `assertEquals`, `t.Errorf` …) or test data
-(decorators, annotations, Gherkin `Then` steps and tables).
+(decorators, annotations, Gherkin `Then` steps and tables, and rows of a table-driven test
+such as `{50, 0},` or `(50, 0),` that hold nothing but literals).
 
 Constants are followed: if a test uses `FREE_FROM` and the file says `FREE_FROM = 1_500`
 (also as a class field, `self.x` in a setup method, RSpec `let`, or a table of test data), the
 value counts at the line that uses it. Upper-case constants are also followed into another test
 file, such as `tests/constants.py`, when the test file imports them. Constants imported from
 product code are not: they change together with the code.
+
+pytest fixtures are followed the same way: the values in a `@pytest.fixture` (its body and
+`params=[…]`) count at the tests that take the fixture as a parameter, in the same file or
+below the `conftest.py` that defines it. `@pytest.fixture(name="…")` is understood.
 
 ## 3. Scoring
 
@@ -71,6 +76,12 @@ product code are not: they change together with the code.
 | removed word in the test's body | 1 each, at most 2 |
 | words shared with the old criterion | 1 each, at most 3 |
 | nothing above, but the rule was negated, compared differently or got a new condition, and the test's name shares two words with it | 2 |
+
+A value is not counted when the line asserts that it passes or fails the rule (`is True`,
+`toBe(false)`, `assertFalse`, `assert not` …) and that outcome is right under the new
+criterion but wrong under the old one. With "at least 10" changed to "at least 11",
+`expect(valid('a'.repeat(10))).toBe(false)` already follows the new rule. This needs one plain
+comparison (at least, more than, at most, less than) used by both versions.
 
 Values under 10, values that still appear elsewhere in the new criteria, and values in a test
 that already contains the replacement count half; the last kind is never **high**. After a
@@ -98,7 +109,7 @@ listed as *untested*: the behaviour changed, and nothing checks the new version 
 
 ## What it cannot see
 
-- Values returned by functions, fixtures or factories.
+- Values returned by functions or factories, and fixtures that are not pytest fixtures.
 - Expectations in snapshot files, fixtures in other formats, or mocks built elsewhere.
 - A rewrite that shares no numbers, strings or distinctive words with the tests.
 
@@ -109,7 +120,7 @@ each flagged test and search for the rest.
 
 `python benchmark/run.py` runs ac-drift on small labelled cases in
 [`benchmark/cases.py`](../benchmark/cases.py) and lists every wrong report and every miss. At
-the default confidence it finds 28 of 28 stale tests with 1 wrong report over 32 cases. We
+the default confidence it finds 30 of 30 stale tests with no wrong report over 34 cases. We
 wrote these cases ourselves, many of them from bugs and gaps we then fixed, so read the numbers as a regression
 check and not as the accuracy to expect on your code. New cases, above all ones that fail, are
 welcome.
