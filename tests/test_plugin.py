@@ -18,8 +18,9 @@ def read(*path):
 
 
 class PluginTests(unittest.TestCase):
-    def test_the_plugin_has_the_package_version(self):
+    def test_the_plugin_and_the_extension_have_the_package_version(self):
         self.assertEqual(json.loads(read(".claude-plugin", "plugin.json"))["version"], __version__)
+        self.assertIn(f'  version: "{__version__}"\n', read("integrations", "spec-kit", "extension.yml"))
 
     @unittest.skipIf(shutil.which("sh") is None, "no POSIX shell")
     def test_the_launcher_runs_the_bundled_copy_from_any_folder(self):
