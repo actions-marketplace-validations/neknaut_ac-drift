@@ -3,7 +3,7 @@ schema_version: "1.0"
 extension:
   id: ac-drift
   name: "ac-drift: stale acceptance tests"
-  version: "0.6.0"
+  version: "0.7.0"
   description: "List the tests that still assert acceptance criteria that a spec has changed"
   author: neknaut
   repository: https://github.com/neknaut/ac-drift

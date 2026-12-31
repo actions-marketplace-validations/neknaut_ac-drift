@@ -88,7 +88,7 @@ your code uses, as one string each:
 | `--format md` | Markdown, for PR comments and job summaries |
 | `--format json` | for scripts and agents |
 | `--color auto\|always\|never` | colour the text report: levels, old and new criteria, suggested values (default `auto`) |
-| `--min-confidence low\|medium\|high` | hide weaker findings (default `medium`; lowered to `--fail-on` if that is weaker) |
+| `--min-confidence low\|medium\|high` | hide weaker findings (default `medium`; lowered to `--fail-on` if that is weaker). When a common value matches more than 20 tests, those that [nothing else ties to the criterion](how-it-works.md#3-scoring) count as low |
 
 With `--color auto` the text report is coloured only when it goes straight to a terminal: not
 when it is piped or written to a file, not when `NO_COLOR` is set to anything, and not when
@@ -96,7 +96,8 @@ when it is piped or written to a file, not when `NO_COLOR` is set to anything, a
 and `--color never` override all of these. Markdown and JSON are never coloured.
 
 The JSON has a `summary` (counts) and a `criteria` list. Each criterion has `id`, `was` (the ID
-before renumbering, or null), `status`, `earlier`, `old`, `new`, `removed`, `added`, `meaning`, `untested` and `findings`; each finding has
+before renumbering, or null), `status`, `earlier`, `old`, `new`, `removed`, `added`, `meaning`, `untested`, `demoted` (tests
+hidden because a common value matched too many) and `findings`; each finding has
 `path`, `test`, `line`, `end`, `score`, `confidence`, `context` (shared words) and `hits`
 (`line`, `kind`, `code`, `matches`, `suggest`).
 

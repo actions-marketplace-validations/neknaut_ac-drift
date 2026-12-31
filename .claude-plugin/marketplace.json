@@ -1,6 +1,7 @@
 {
   "name": "ac-drift",
   "owner": { "name": "neknaut" },
+  "description": "Keep tests in step with acceptance criteria.",
   "plugins": [
     {
       "name": "ac-drift",
