@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -48,6 +49,8 @@ class ActionTests(unittest.TestCase):
         with mock.patch.dict(os.environ, env, clear=False), contextlib.redirect_stdout(out):
             code = action.main()
         self.stdout = out.getvalue()
+        if not os.path.exists(self.output):
+            return code, {}
         with open(self.output, encoding="utf-8") as fh:
             outputs = dict(line.strip().split("=", 1) for line in fh if "=" in line)
         return code, outputs
@@ -208,6 +211,56 @@ class ActionTests(unittest.TestCase):
         with mock.patch.object(action, "upsert_comment") as post:
             self.run_action({"pull_request": {"number": 5}}, "pull_request", old=v1, new=v1, comment="true")
         self.assertEqual(post.call_args[1], {"create": False})
+
+    def write(self, name, text):
+        path = os.path.join(self.tmp.name, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        return path
+
+    def test_include_adds_to_the_detected_tests(self):
+        self.write("repo/tests/test_a.py", "def test_shipping_threshold():\n    assert shipping_fee(50) == 0\n")
+        self.write("repo/checks/b.py", "def test_shipping_orders():\n    assert shipping_fee(50) == 0\n")
+        v1, v2 = os.path.join(DEMO, "ac", "v1.md"), os.path.join(DEMO, "ac", "v2.md")
+        _, out = self.run_action(old=v1, new=v2, repo=os.path.join(self.tmp.name, "repo"), include="checks/*.py")
+        self.assertEqual(out["findings"], "2")
+
+    def test_a_repo_folder_that_does_not_exist_is_an_error(self):
+        v1, v2 = os.path.join(DEMO, "ac", "v1.md"), os.path.join(DEMO, "ac", "v2.md")
+        code, _ = self.run_action(old=v1, new=v2, repo=os.path.join(self.tmp.name, "tsets"))
+        self.assertEqual(code, 2)
+        self.assertIn("::error::ac-drift: input `repo`", self.stdout)
+
+    def test_glossary_values_must_be_words(self):
+        glossary = self.write("g.json", '{"order": ["cart"]}')
+        v1, v2 = os.path.join(DEMO, "ac", "v1.md"), os.path.join(DEMO, "ac", "v2.md")
+        code, _ = self.run_action(old=v1, new=v2, glossary=glossary)
+        self.assertEqual(code, 2)
+        self.assertIn("::error::ac-drift: input `glossary`", self.stdout)
+
+    @unittest.skipIf(shutil.which("git") is None, "git not installed")
+    def test_a_listed_criteria_file_that_is_nowhere(self):
+        present = self.write("repo/ac.md", "- Orders from $50 get free shipping.\n")
+        folder = os.path.dirname(present)
+        for args in (["init", "-q"], ["add", "."], ["-c", "user.email=t@example.com", "-c", "user.name=t",
+                                                    "commit", "-qm", "v1"]):
+            subprocess.run(["git", *args], cwd=folder, check=True, capture_output=True)
+        typo = os.path.join(folder, "acc.md")
+        code, _ = self.run_action(ac_files=typo, base="HEAD", fail_on="high")
+        self.assertEqual(code, 2)
+        self.assertIn("::error::ac-drift: input `ac-files`", self.stdout)
+        code, _ = self.run_action(ac_files=f"{present} {typo}", base="HEAD")
+        self.assertEqual(code, 0)
+        self.assertIn("::warning::ac-drift: input `ac-files`", self.stdout)
+
+    def test_outputs_count_tests_not_findings(self):
+        self.write("repo/tests/test_a.py",
+                   "def test_free_shipping_coupon():\n    assert shipping_fee(50, coupon='OLD') == 0\n")
+        old = self.write("old.md", '- Orders from $50 get free shipping.\n- The coupon "OLD" waives the shipping fee.\n')
+        new = self.write("new.md", '- Orders from $35 get free shipping.\n- The coupon "NEW" waives the shipping fee.\n')
+        _, out = self.run_action(old=old, new=new, repo=os.path.join(self.tmp.name, "repo"))
+        self.assertEqual((out["findings"], out["high"]), ("1", "1"))
 
 
 class LinkTests(unittest.TestCase):

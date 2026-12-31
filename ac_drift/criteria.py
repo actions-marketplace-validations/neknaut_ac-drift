@@ -31,13 +31,16 @@ _ID = re.compile(
 )
 _SCENARIO = re.compile(r"^\s*(?:scenario outline|scenario template|scenario|example|kịch bản|tình huống)\s*:\s*(.*)$", re.I)
 _GHERKIN_BREAK = re.compile(r"^\s*(?:feature|rule|background|tính năng)\s*:", re.I)
-_STEP = re.compile(r"^\s*(?:given|when|then|and|but|\*|\|)\s*", re.I)
+# "**AC2:**" is bold text, not a "* " step.
+_STEP = re.compile(r"^\s*(?:(?:given|when|then|and|but)\b|\*(?!\*)|\|)\s*", re.I)
 _COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.S)
 _RULE = re.compile(r"^\s*(?:=+|-{2,}|(?:[-*_]\s*){3,})\s*$")
 _TABLE_RULE = re.compile(r"^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$")
 _CELL_SPLIT = re.compile(r"(?<!\\)\|")
 _NUMBERING = re.compile(r"^\s*(?:\d+[.)]\s*)+")
 _LINK = re.compile(r"\[([^\]]+)\]\([^)]*\)")
+# "title:", "tags:" or "date created: 2026". A line that only introduces a list, "Shipping rules:", is prose.
+_YAML_KEY = re.compile(r"^[^\W\d][\w.-]*(?::(?:\s|$)|(?: [\w.-]+){1,3}:\s+\S)")
 
 
 def _clean(text: str) -> str:
@@ -74,6 +77,29 @@ def _row_text(header: List[str], cells: List[str]) -> str:
     return prefix + "; ".join(f"{h} {c}".strip() for h, c in named if c)
 
 
+def _front_matter_end(lines: List[str]) -> int:
+    """Index of the line that closes YAML front matter, or -1 if the document has none.
+
+    A document may just as well start with a horizontal rule, so only a block that reads as
+    YAML counts: a key first, then keys, list items and indented lines.
+    """
+    if not lines or lines[0].strip() != "---":
+        return -1
+    keyed = False
+    for i, line in enumerate(lines[1:], 1):
+        if line.strip() in ("---", "..."):
+            return i if keyed else -1
+        if not line.strip() or line[0] in " \t#":
+            continue
+        if _split_id(line.lstrip("- "))[0]:  # "AC1: ..." or "- AC1: ..." is a criterion
+            return -1
+        if _YAML_KEY.match(line):
+            keyed = True
+        elif not (keyed and line.startswith("-")):
+            return -1
+    return -1
+
+
 def parse_criteria(document: str) -> List[Criterion]:
     """One criterion per bullet, numbered item, 'AC1:' line, ID'd heading, table row,
     Gherkin scenario or paragraph.
@@ -90,7 +116,7 @@ def parse_criteria(document: str) -> List[Criterion]:
     header: Optional[List[str]] = None
     # Issue templates are full of hidden instructions; blank them but keep the line numbers.
     lines = _COMMENT.sub(lambda m: "\n" * m.group(0).count("\n"), document).splitlines()
-    in_front_matter = bool(lines) and lines[0].strip() == "---"
+    front_matter = _front_matter_end(lines)
 
     def start(text: str, line: int, indent: int = 0, gherkin: bool = False) -> Criterion:
         nonlocal cur, cur_indent
@@ -101,9 +127,7 @@ def parse_criteria(document: str) -> List[Criterion]:
         return cur
 
     for no, line in enumerate(lines, 1):
-        if in_front_matter:
-            if no > 1 and line.strip() in ("---", "..."):
-                in_front_matter = False
+        if no - 1 <= front_matter:
             continue
         if _FENCE.match(line):
             continue

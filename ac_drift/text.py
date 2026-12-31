@@ -193,7 +193,16 @@ class Lexicon:
         ]
 
     def expand(self, folded: str) -> str:
-        extra = [v for k, rx, v in self._entries if k in folded and rx.search(folded)]
+        """Add the glossary's words for the phrases in the text. The longest phrase wins:
+        "khong hop le" is "invalid" and not also "hop le" ("valid"), "khach hang" is no guest."""
+        found = sorted((m.start(), -len(key), value)
+                       for key, rx, value in self._entries if key in folded for m in rx.finditer(folded))
+        extra: List[str] = []
+        end = 0
+        for start, length, value in found:
+            if start >= end:
+                extra.append(value)
+                end = start - length
         return folded + (" " + " ".join(extra) if extra else "")
 
     def keywords(self, text: str) -> Set[str]:
@@ -238,6 +247,9 @@ _SIZE = {"byte": 1, "kb": 1024, "kib": 1024, "mb": 1024 ** 2, "mib": 1024 ** 2,
 _CLOCK_RE = re.compile(r"(?<![\w.,:])(?P<h>1[0-2]|0?[1-9])(?::(?P<m>[0-5]\d))?\s?(?P<ap>am|pm|a\.m\.|p\.m\.)(?![\w])")
 # 23:50 or 18:00:00 is a time of day, not the numbers 23 and 50 ("T" before it in an ISO timestamp).
 _CLOCK_24_RE = re.compile(r"(?<![\d.,:])(?P<h>[01]?\d|2[0-3]):(?P<m>[0-5]\d)(?::[0-5]\d(?:\.\d+)?)?(?![\d:]|\.\d)")
+_PERCENT = {"%", "percent", "per cent", "pct", "phan tram"}
+# "thang" and "nam" mean other things too, so they are months and years only with their accents.
+_VI_PERIODS = {"thang": ("tháng", "month"), "nam": ("năm", "year")}
 _CURRENCY = {"d", "vnd", "dong", "usd", "eur", "gbp", "dollar", "euro"}
 _HAS_CENTS = {"$", "€", "£", "usd", "eur", "gbp", "dollar", "euro"}  # code often keeps these in cents
 
@@ -260,7 +272,7 @@ _NUM_RE = re.compile(
     r"(?<![\w.,])"
     r"(?P<n>\d{1,3}(?P<sep>[.,])\d{3}(?:(?P=sep)\d{3})*(?P<dec>(?!(?P=sep))[.,]\d+)?(?!\d)(?![.,]\d)"
     r"|\d+(?:[.,]\d+)?)"
-    r"(?:\s?(?P<u>%|[a-z]+))?"
+    r"(?:\s?(?P<u>%|(?:per ?cent|phan tram)(?![a-z])|[a-z]+))?"
 )
 
 
@@ -290,7 +302,10 @@ class Num:
         """``value`` written the way this number was: 500k -> 300k, 500.000 -> 300.000."""
         if self.unit == "clock":
             return f"{int(value)}:{round(value % 1 * 60):02d}"
-        return format_like(self.raw, value / self.scale) + self.suffix
+        text = format_like(self.raw, value / self.scale)
+        if self.scale != 1 and re.fullmatch(r"\d+[.,]\d{1,2}", self.raw):
+            text = re.sub(r"[.,]0+$", "", text)  # 1.5k -> 1k, not 1.0k
+        return text + self.suffix
 
     @property
     def weak(self) -> bool:
@@ -342,8 +357,8 @@ class Num:
 def _unit_key(unit: str) -> str:
     if not unit:
         return ""
-    if unit == "%":
-        return unit
+    if unit in _PERCENT:
+        return "%"
     candidates = [unit]
     if unit.endswith("s") and len(unit) > 2:
         candidates.append(unit[:-1])
@@ -427,7 +442,7 @@ def _clock_numbers(folded: str) -> Iterator[Tuple[int, int, Num]]:
 
 def _find_numbers(folded: str, text: str = "") -> Iterator[Tuple[int, int, Num]]:
     """(start, end, number) including the unit when it is one we know, in order."""
-    found = sorted([*_clock_numbers(folded), *_digit_numbers(folded), *_word_numbers(folded, text)],
+    found = sorted([*_clock_numbers(folded), *_digit_numbers(folded, text), *_word_numbers(folded, text)],
                    key=lambda x: x[0])
     last = -1
     for start, end, num in found:
@@ -461,7 +476,7 @@ def _word_numbers(folded: str, text: str) -> Iterator[Tuple[int, int, Num]]:
         yield s, end, _make_num(format_num(base), base, unit, folded[e:end], _cents(folded, s, unit))
 
 
-def _digit_numbers(folded: str) -> Iterator[Tuple[int, int, Num]]:
+def _digit_numbers(folded: str, text: str = "") -> Iterator[Tuple[int, int, Num]]:
     for m in _NUM_RE.finditer(folded):
         n, sep, dec = m.group("n"), m.group("sep"), m.group("dec")
         if dec:
@@ -476,6 +491,11 @@ def _digit_numbers(folded: str) -> Iterator[Tuple[int, int, Num]]:
         unit = _unit_key(word)
         if unit == "m" and m.start("u") > m.end("n"):
             unit = ""  # "5m" is five million, "100 m" is a distance
+        if word in _VI_PERIODS and len(text) == len(folded):
+            accented, period = _VI_PERIODS[word]
+            # "5 tháng 12" is a date, not five months.
+            if text[m.start("u"):m.end("u")].lower() == accented and not re.match(r"\s*\d", folded[m.end("u"):]):
+                unit = period
         end = m.end() if unit else m.end("n")
         yield m.start(), end, _make_num(n, base, unit, folded[m.end("n"):end], _cents(folded, m.start(), unit))
 
@@ -592,7 +612,8 @@ _COMPARISON_OF = {phrase: name for name, phrases in _COMPARISONS.items() for phr
 _COMPARISON_RE = re.compile(
     r"(?<!\w)(" + "|".join(sorted(map(re.escape, _COMPARISON_OF), key=len, reverse=True)) + r")(?!\w)")
 _NEGATION_RE = re.compile(
-    r"(?<!\w)(?:not|no|never|cannot|without|neither|nor|unless|except|only|\w+n['’]t|khong|chua|chi(?! phi)|ngoai tru)(?!\w)")
+    r"(?<!\w)(?:not|no|never|cannot|without|neither|nor|unless|except|only|\w+n['’]t|khong|chua|ngoai tru"
+    r"|chi(?! (?:phi|tiet|nhanh|tieu)(?![a-z])))(?!\w)")  # "chi tiet" is "details", not "only"
 
 
 def comparisons(text: str) -> List[str]:
@@ -610,27 +631,32 @@ def negations(text: str) -> int:
 # --------------------------------------------------------------------------
 
 CODE_STR_RE = re.compile(r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|`(?:\\.|[^`\\\n])*`')
-_CODE_NUM_RE = re.compile(
-    r"(?<![\w.$])(\d[\d_]*(?:\.\d+)?(?:[eE][+-]?\d+)?)(?:[lLfFdDmMn]|[uU][lL]{0,2})?(?!\w)"
-)
+# Type suffixes: 50L, 1.5f, 50n, 10UL, and Rust's 50u32, 5_000_i64, 2.5f32.
+CODE_SUFFIX = r"(?:_?(?:[iu](?:8|16|32|64|128|size)|f32|f64)|[lLfFdDmMn]|[uU][lL]{0,2})?"
+_CODE_NUM_RE = re.compile(r"(?<![\w.$])(\d(?:[\d_]*\d)?(?:\.\d+)?(?:[eE][+-]?\d+)?)" + CODE_SUFFIX + r"(?!\w)")
 
 
 _CODE_PRODUCT_RE = re.compile(r"(?<![\w.$*])\d[\d_]*(?:\.\d+)?(?:\s*\*\s*\d[\d_]*(?:\.\d+)?)+(?![\w.]|\s*[*/])")
+# Strings and comments, whichever starts first: "http://x" is a string, // don't is a comment.
+_CODE_OR_COMMENT = {
+    "//": re.compile(CODE_STR_RE.pattern + r"|(?<!\\)(?://.*|/\*.*?(?:\*/|$))"),  # not in /a\/*/
+    "#": re.compile(CODE_STR_RE.pattern + r"|#.*"),
+}
 
 
 def code_literals(line: str, comment: str) -> Tuple[List[Tuple[str, float]], List[str]]:
-    """Numeric and string literals on one line of code, ignoring the trailing comment."""
+    """Numeric and string literals on one line of code, ignoring comments. ``comment`` is what
+    starts one in this language ("//" or "#"), or empty for test data."""
     strings: List[str] = []
 
     def keep(m: "re.Match[str]") -> str:
-        strings.append(m.group(0)[1:-1])
+        text = m.group(0)
+        if text[0] not in "\"'`":
+            return text if "@testWith" in text else " "  # a comment, or PHPUnit's test data in one
+        strings.append(text[1:-1])
         return '""'
 
-    rest = CODE_STR_RE.sub(keep, line)
-    if comment:
-        idx = rest.find(comment)
-        if idx >= 0:
-            rest = rest[:idx]
+    rest = _CODE_OR_COMMENT.get(comment, CODE_STR_RE).sub(keep, line)
     nums: List[Tuple[str, float]] = []
     for m in _CODE_PRODUCT_RE.finditer(rest):  # 30 * 60, 5 * 1024 * 1024
         try:

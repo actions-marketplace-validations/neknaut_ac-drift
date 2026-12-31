@@ -26,9 +26,11 @@ DATA_EXTS = {".json", ".yaml", ".yml", ".csv", ".tsv", ".toml", ".snap"}
 DATA_DIRS = {"fixtures", "__fixtures__", "testdata", "test-data", "test_data", "__snapshots__", "cases"}
 DATA_MAX_BYTES = 200_000  # bigger files are recordings and dumps, not hand-written cases
 TEST_DIRS = {"test", "tests", "__tests__", "spec", "specs", "testing", "e2e"}
+# The whole name has to say "test": ab_testing.py and user_testimonials.ts are not tests.
 # "IT" is the Maven/Gradle suffix for integration tests (CheckoutIT); it must follow a
 # lower-case letter or digit so names like AUDIT or BENEFIT do not count.
-_TEST_STEM = re.compile(r"^test_.*|.*_test|.*_unittest|.*\.(?:test|spec)|.*(?:Test|Tests|Spec|_spec)$|.*[a-z0-9]IT$")
+_TEST_STEM = re.compile(r"(?:test_.*|tests?|.*_tests?|.*_unittests?|.*_spec|.*\.(?:tests?|specs?)(?:[._-].*)?"
+                        r"|.*(?:Test|Tests|Spec)|.*[a-z0-9]IT)$")
 MAX_BYTES = 2_000_000
 
 ASSERT_RE = re.compile(
@@ -42,7 +44,8 @@ _FEATURE_STRONG = re.compile(r"^\s*(?:Then|And|But)\b|^\s*\|")
 _ROW_RE = re.compile(r"^\s*[\[{(](?P<inner>.*)[\]})]\s*,?\s*$")
 _ROW_KEY = re.compile(r"(?<![\w.])[A-Za-z_]\w*\s*[:=](?![:=])")
 _ROW_WORDS = re.compile(r"(?<![\w.])(?:true|false|True|False|null|nil|None|undefined)(?![\w.])")
-_ROW_NUM = re.compile(r"(?<![\w.])-?\d[\d_]*(?:\.\d+)?(?:[eE][+-]?\d+)?[a-zA-Z]{0,2}(?![\w.])")
+_ROW_NUM = re.compile(r"(?<![\w.])-?\d[\d_]*(?:\.\d+)?(?:[eE][+-]?\d+)?"
+                      r"(?:_?[iuf](?:8|16|32|64|128|size)|[a-zA-Z]{0,2})(?![\w.])")
 
 
 def _is_data_row(text: str, comment: str) -> bool:
@@ -98,10 +101,15 @@ def is_test_file(rel: str) -> bool:
         return False
     if ext == ".feature" or _TEST_STEM.match(stem) or base == "conftest.py":
         return True
+    if CODE_EXTS[ext] == "js" and stem.endswith(".cy"):  # Cypress component tests sit next to the component
+        return True
     return any(part in TEST_DIRS for part in rel.split("/")[:-1])
 
 
-def iter_test_files(root: str, include: Sequence[str] = (), exclude: Sequence[str] = ()) -> Iterator[Tuple[str, str]]:
+def iter_test_files(root: str, include: Sequence[str] = (), exclude: Sequence[str] = (),
+                    also: Sequence[str] = ()) -> Iterator[Tuple[str, str]]:
+    """(path, path relative to ``root``) of each file to read as tests. ``include`` replaces the
+    built-in detection; ``also`` adds files to it."""
     if os.path.isfile(root):
         yield root, os.path.basename(root)
         return
@@ -113,7 +121,7 @@ def iter_test_files(root: str, include: Sequence[str] = (), exclude: Sequence[st
             if any(fnmatch.fnmatch(rel, p) for p in exclude):
                 continue
             wanted = any(fnmatch.fnmatch(rel, p) for p in include) if include else is_test_file(rel)
-            if not wanted:
+            if not (wanted or any(fnmatch.fnmatch(rel, p) for p in also)):
                 continue
             try:
                 if os.path.getsize(path) > (DATA_MAX_BYTES if os.path.splitext(fn)[1] in DATA_EXTS else MAX_BYTES):
@@ -124,7 +132,8 @@ def iter_test_files(root: str, include: Sequence[str] = (), exclude: Sequence[st
         for fn in sorted(filenames):  # Rust keeps unit tests next to the code, in #[cfg(test)] modules
             rel = os.path.relpath(os.path.join(dirpath, fn), root).replace(os.sep, "/")
             if fn.endswith(".rs") and not include and not is_test_file(rel) and \
-                    not any(fnmatch.fnmatch(rel, p) for p in exclude) and _has_rust_tests(os.path.join(dirpath, fn)):
+                    not any(fnmatch.fnmatch(rel, p) for p in [*exclude, *also]) and \
+                    _has_rust_tests(os.path.join(dirpath, fn)):
                 yield os.path.join(dirpath, fn), rel
 
 
@@ -242,7 +251,7 @@ def _py_units(lines: List[str], masked: Masked) -> List[Span]:
                 break
             if _indent(s) == ind and st.startswith("@"):
                 start = j
-            elif not (_indent(s) > ind or st[0] in ")]}"):
+            elif not (_indent(s) > ind or st[0] in ")]}#"):  # a comment may sit between decorators
                 break
             j -= 1
         # skip a multi-line signature
@@ -302,8 +311,13 @@ def _block_end(code: List[str], i: int, method: bool) -> int:
     limit = min(len(code), i + 800)
     for j in range(i, limit):
         line = code[j]
+        quoted = False
         for pos, ch in enumerate(line):
-            if ch in "({[":
+            if ch == "`":  # a name in backticks may hold any bracket: fun `not free :(`()
+                quoted = not quoted
+            elif quoted:
+                continue
+            elif ch in "({[":
                 depth += 1
                 opened = True
             elif ch in ")}]":
@@ -413,24 +427,28 @@ def _rb_units(lines: List[str]) -> List[Span]:
 
 _FEAT_START = re.compile(r"^\s*(?:Scenario Outline|Scenario Template|Scenario|Example)\s*:\s*(.*)$", re.I)
 _FEAT_BREAK = re.compile(r"^\s*(?:Feature|Rule|Background)\s*:", re.I)
+_CSV_FIELD = re.compile(r"'[^']*'|[^,]+")  # one value of a JUnit @CsvSource row
 
 
 def _feature_units(lines: List[str]) -> List[Span]:
     spans: List[Span] = []
-    cur: Optional[Tuple[str, int]] = None
+    cur: Optional[Tuple[str, int, int]] = None  # name, first line, the "Scenario:" line
 
     def close(end: int) -> None:
         if cur is None:
             return
-        while end > cur[1] and not lines[end].strip():
+        while end > cur[2] and not lines[end].strip():
             end -= 1
-        spans.append((cur[0], cur[1], cur[1], end))
+        spans.append((cur[0], cur[1], cur[2], end))
 
     for i, line in enumerate(lines):
         m = _FEAT_START.match(line)
         if m or _FEAT_BREAK.match(line):
-            close(i - 1)
-            cur = (m.group(1).strip(), i) if m else None
+            first = i
+            while first > 0 and lines[first - 1].lstrip().startswith("@"):
+                first -= 1  # the scenario's tags; a comment above them is about the scenario
+            close(first - 1)
+            cur = (m.group(1).strip(), first, i) if m else None
     close(len(lines) - 1)
     return spans
 
@@ -467,6 +485,8 @@ def _ignore_marks(lines: List[str]) -> Tuple[Set[int], Set[int], bool]:
 
 
 def _line(no: int, text: str, strong: bool, lang: str) -> Line:
+    if lang == "feature" and text.lstrip().startswith(("#", "@")):
+        return Line(no=no, text=text, strong=False, nums=[], strings=[], string_nums=[])  # a comment or tags
     if lang == "feature":
         nums = [(n.raw, n.value) for n in parse_numbers(text)]
         strings = quoted_strings(text)
@@ -482,6 +502,11 @@ def _line(no: int, text: str, strong: bool, lang: str) -> Line:
 
 def _unit(path: str, name: str, idxs: List[int], body: int, lines: List[str], lang: str, lex: Lexicon) -> Unit:
     built = [_line(i + 1, lines[i], i < body, lang) for i in idxs]
+    header = " ".join(lines[i] for i in idxs if i < body)
+    if lang == "brace" and "CsvSource" in header and "delimiter" not in header:
+        for ln in built[:body - idxs[0]]:  # in these annotations "49,5" is the row 49, 5, not 49.5
+            ln.string_nums = [n for raw, _ in ln.strings for field in _CSV_FIELD.findall(raw)
+                              for n in parse_numbers(field)]
     readable = split_camel(name).replace("_", " ")
     return Unit(
         path=path,
@@ -844,7 +869,7 @@ def _link_files(files: List[_File]) -> None:
             own = {c.name for c in user.constants + user.helpers}
             wanted = [c for c in helper.constants if c.name not in own and c.name.isupper()]
             wanted += [c for c in helper.helpers if c.name not in own]
-            imported = [c for c in wanted if re.search(r"\b" + c.name + r"\b", top)
+            imported = [c for c in wanted if re.search(r"(?<!\w)" + re.escape(c.name) + r"(?!\w)", top)
                         or any(f"{stem}.{c.name}" in line for line in user.code)]
             used |= user.link(imported, stem)
         helper.drop(used)
@@ -876,7 +901,8 @@ def _parse(path: str, text: str, lex: Lexicon) -> _File:
         spans = _brace_units(lines, ext, masked)
 
     keep = range(len(lines))
-    if ext == ".rs" and not is_test_file(path):  # only the #[cfg(test)] module of a source file
+    if ext == ".rs" and not is_test_file(path) and "#[cfg(test)]" in text:
+        # Only the test module of a source file. Without one, the file was asked for by --include.
         cfg = next((i for i, ln in enumerate(lines) if ln.strip().startswith("#[cfg(test)]")), None)
         mod = None if cfg is None else next((k for k in range(cfg, min(len(lines), cfg + 5)) if "mod " in masked[0][k]), None)
         keep = range(cfg, _block_end(masked[0], mod, True) + 1) if cfg is not None and mod is not None else range(0)
@@ -929,9 +955,10 @@ def _data_file(path: str, lines: List[str], lex: Lexicon, ignored: Set[int]) -> 
     return _File(path, [unit], lines, "data", [], [], None)
 
 
-def collect_units(root: str, lex: Lexicon, include: Sequence[str] = (), exclude: Sequence[str] = ()) -> Tuple[List[Unit], int]:
+def collect_units(root: str, lex: Lexicon, include: Sequence[str] = (), exclude: Sequence[str] = (),
+                  also: Sequence[str] = ()) -> Tuple[List[Unit], int]:
     files: List[_File] = []
-    for path, rel in iter_test_files(root, include, exclude):
+    for path, rel in iter_test_files(root, include, exclude, also):
         try:
             with open(path, encoding="utf-8", errors="replace") as fh:
                 text = fh.read()

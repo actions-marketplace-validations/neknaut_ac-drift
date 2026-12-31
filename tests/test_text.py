@@ -87,6 +87,25 @@ class NumberTests(unittest.TestCase):
         self.assertEqual(parse_numbers("Orders from $1,500 ship free.")[0].label, "1,500")
         self.assertEqual(parse_numbers("Transfers above 10k need approval.")[0].label, "10,000")
 
+    def test_percent_written_as_words(self):
+        for text in ("30 percent off", "30 per cent off", "30 pct off", "thirty percent off", "giảm 30 phần trăm"):
+            self.assertEqual([(n.value, n.unit) for n in parse_numbers(text)], [(30, "%")], text)
+        self.assertEqual(parse_numbers("30 percent off")[0].written(20), "20 percent")
+        self.assertEqual(parse_numbers("30 percentage points")[0].unit, "")
+
+    def test_scaled_numbers_drop_an_empty_decimal(self):
+        self.assertEqual(parse_numbers("$1.5k")[0].written(1000), "1k")
+        self.assertEqual(parse_numbers("1,5tr")[0].written(2_000_000), "2tr")
+        self.assertEqual(parse_numbers("1.5k")[0].written(2500), "2.5k")
+        self.assertEqual(parse_numbers("1,000k")[0].written(2_000_000), "2,000k")
+
+    def test_vietnamese_months_and_years(self):
+        self.assertEqual([(n.value, n.unit) for n in parse_numbers("bảo hành 12 tháng")], [(12, "month")])
+        self.assertEqual([(n.value, n.unit) for n in parse_numbers("hết hạn sau 2 năm")], [(2, "year")])
+        # a date, and words that only look alike once the accents are gone
+        self.assertEqual([n.unit for n in parse_numbers("ngày 5 tháng 12 năm 2026")], ["", "", ""])
+        self.assertEqual([n.unit for n in parse_numbers("phòng 5 nam giới, bậc 3 thang")], ["", ""])
+
 
 class FormatLikeTests(unittest.TestCase):
     def test_keeps_style(self):
@@ -122,6 +141,11 @@ class MeaningTests(unittest.TestCase):
         self.assertEqual([negations(t) for t in ("Guests can pay", "Guests can't pay", "no more than 5", "chi phí 5", "chỉ khách")],
                          [0, 1, 0, 0, 1])
 
+    def test_vietnamese_words_that_only_look_like_only(self):
+        for text in ("Xem chi tiết đơn hàng", "Chi nhánh gần nhất", "Hạn mức chi tiêu"):
+            self.assertEqual(negations(text), 0, text)
+        self.assertEqual(negations("Chỉ thành viên được giảm giá"), 1)
+
 
 class StringAndCodeTests(unittest.TestCase):
     def test_contains_phrase(self):
@@ -138,6 +162,18 @@ class StringAndCodeTests(unittest.TestCase):
         self.assertEqual(strings, ["VIP"])
         nums, _ = code_literals("expect(total(1e6, 500L)).toBe(x1) // 7", "//")
         self.assertEqual([v for _, v in nums], [1000000, 500])
+
+    def test_typed_literals(self):
+        nums = code_literals("assert_eq!(fee(50u32, 500_000u64, 49_i64, 2.5f32, 7usize), 0);", "//")[0]
+        self.assertEqual(nums, [("50", 50.0), ("500_000", 500000.0), ("49", 49.0), ("2.5", 2.5), ("7", 7.0),
+                                ("0", 0.0)])
+
+    def test_an_escaped_slash_does_not_start_a_comment(self):
+        for line in (r"path.replace(/\/*$/, '') === 50", r"url.match(/http:\/\//) && total === 50"):
+            self.assertEqual(code_literals(line, "//")[0], [("50", 50.0)], line)
+
+    def test_phpunit_test_data_in_a_doc_comment(self):
+        self.assertEqual(code_literals("/** @testWith [49, 5] */", "//")[0], [("49", 49.0), ("5", 5.0)])
 
 
 class LexiconTests(unittest.TestCase):
@@ -160,6 +196,18 @@ class LexiconTests(unittest.TestCase):
         self.assertEqual(lex.keywords("test_guestCheckOut"), {"guest", "checkout"})
         self.assertEqual(lex.keywords("signed-in, log_in, logging in"), {"login"})
         self.assertEqual(lex.keywords("sign up, sign out"), {"register", "logout"})
+
+    def test_the_longest_glossary_phrase_wins(self):
+        words = Lexicon().keywords
+        self.assertIn("invalid", words("mã không hợp lệ"))
+        self.assertNotIn("valid", words("mã không hợp lệ"))
+        self.assertIn("customer", words("khách hàng"))
+        self.assertNotIn("guest", words("khách hàng"))
+        self.assertIn("cart", words("giỏ hàng"))
+        self.assertNotIn("hour", words("giỏ hàng"))
+        self.assertLessEqual({"free", "shipping"}, words("miễn phí vận chuyển"))
+        self.assertLessEqual({"shipping", "fee"}, words("phí vận chuyển"))
+        self.assertIn("guest", words("khách vãng lai"))
 
 
 class UnitParsingTests(unittest.TestCase):

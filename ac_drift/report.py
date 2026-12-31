@@ -5,7 +5,7 @@ import json
 import re
 from typing import Callable, List
 
-from .analyze import Change, Finding, Hit, Result
+from .analyze import Change, Finding, Hit, Result, best_by_test
 
 
 def _plural(n: int, word: str) -> str:
@@ -38,8 +38,9 @@ def headline(res: Result) -> str:
         status = "changed earlier" if c.earlier else c.status
         statuses[status] = statuses.get(status, 0) + 1
     what = ", ".join(f"{n} {s}" for s, n in statuses.items())
-    found = {(f.path, f.test, f.line) for f in res.findings()}
-    levels = ", ".join(f"{res.count(l)} {l}" for l in ("high", "medium", "low") if res.count(l))
+    found = best_by_test(res.findings())
+    per_level = list(found.values())
+    levels = ", ".join(f"{per_level.count(l)} {l}" for l in ("high", "medium", "low") if l in per_level)
     tests = f"{_plural(len(found), 'test')} to review" + (f" ({levels})" if levels else "")
     ignored = f" ({res.ignored} ignored)" if res.ignored else ""
     return f"ac-drift: {what} · {tests} · scanned {_plural(res.files, 'file')}, {_plural(res.tests, 'test')}{ignored}"
@@ -47,6 +48,10 @@ def headline(res: Result) -> str:
 
 NOTHING_SCANNED = ("no test files were found, so nothing was checked: point --repo at the project, "
                    "or name your test files with --include")
+
+
+def _name(ch: Change) -> str:
+    return f"{ch.label} (was {ch.was})" if ch.was else ch.label
 
 
 def _status(ch: Change) -> str:
@@ -97,7 +102,7 @@ def render_text(res: Result, color: bool = False) -> str:
         out.append(paint("warning: " + NOTHING_SCANNED, "medium"))
     for ch in res.changes:
         out.append("")
-        out.append(f"{paint(ch.label, 'accent')}  {paint(_status(ch), 'muted')}")
+        out.append(f"{paint(_name(ch), 'accent')}  {paint(_status(ch), 'muted')}")
         if ch.old:
             out.append(f"  {paint(f'- {ch.old.text}', 'del')}")
         if ch.new:
@@ -149,7 +154,8 @@ Locate = Callable[[str, int], str]  # (path, line) -> how a place in a test file
 
 
 def _place(path: str, line: int) -> str:
-    return f"{path}:{line}"
+    # Escape what Markdown would read as formatting: "__tests__" would be bold, "test_a.py" is fine.
+    return re.sub(r"[\\\[\]|*`<]|(?<![^\W_])_|_(?![^\W_])", r"\\\g<0>", f"{path}:{line}")
 
 
 def render_markdown(res: Result, title: str = "ac-drift", locate: Locate = _place) -> str:
@@ -158,7 +164,7 @@ def render_markdown(res: Result, title: str = "ac-drift", locate: Locate = _plac
         out += ["", "> [!WARNING]", "> No test files were found, so nothing was checked. Point `repo` (`--repo`) at the "
                 "folder with the tests, or name the test files with `include` (`--include`)."]
     for ch in res.changes:
-        out += ["", f"### {_prose(ch.label)} · {_status(ch)}"]
+        out += ["", f"### {_prose(_name(ch))} · {_status(ch)}"]
         if ch.old:
             out.append(f"> ~~{_prose(ch.old.text)}~~" + ("" if ch.new else " (removed)"))
         if ch.new:
@@ -207,7 +213,7 @@ def to_dict(res: Result) -> dict:
         },
         "criteria": [
             {
-                "id": ch.label, "status": ch.status, "earlier": ch.earlier,
+                "id": ch.label, "was": ch.was, "status": ch.status, "earlier": ch.earlier,
                 "old": ch.old.text if ch.old else None, "new": ch.new.text if ch.new else None,
                 "old_line": ch.old.line if ch.old else None, "new_line": ch.new.line if ch.new else None,
                 "removed": {"numbers": [n.label for n in ch.removed_numbers], "strings": ch.removed_strings, "words": ch.removed_words},

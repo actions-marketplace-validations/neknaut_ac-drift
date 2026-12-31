@@ -64,6 +64,32 @@ class ReportTests(unittest.TestCase):
         self.assertEqual([c.earlier for c in res.changes], [False])
         self.assertEqual(res.changes[0].untested, ["200,000"])
 
+    def test_renumbered_criteria_show_the_new_number(self):
+        self.write("def test_coupon():\n    assert fee(coupon='OLD') == 0\n")
+        res = analyze('AC1: Orders from $5 ship free.\nAC2: The coupon "OLD" waives the fee.',
+                      'AC1: Orders from $5 ship free.\nAC2: Guests can check out.\nAC3: The coupon "NEW" waives the fee.',
+                      self.root)
+        self.assertEqual([(c.label, c.status, c.was) for c in res.changes],
+                         [("AC3", "changed", "AC2"), ("AC2", "added", None)])
+        self.assertIn("AC3 (was AC2)  changed", render_text(res))
+        self.assertIn("### AC3 (was AC2) · changed", render_markdown(res))
+        self.assertEqual((to_dict(res)["criteria"][0]["id"], to_dict(res)["criteria"][0]["was"]), ("AC3", "AC2"))
+
+    def test_a_test_flagged_for_two_criteria_is_one_test(self):
+        self.write("def test_free_shipping_coupon():\n    assert shipping_fee(50, coupon='OLD') == 0\n")
+        res = analyze('- Orders from $50 get free shipping.\n- The coupon "OLD" waives the shipping fee.',
+                      '- Orders from $35 get free shipping.\n- The coupon "NEW" waives the shipping fee.', self.root)
+        self.assertEqual(len(res.findings()), 2)
+        self.assertIn("1 test to review (1 high)", render_text(res))
+
+    def test_markdown_paths_are_not_formatting(self):
+        os.makedirs(os.path.join(self.root, "__tests__"))
+        with open(os.path.join(self.root, "__tests__", "fee.js"), "w", encoding="utf-8") as fh:
+            fh.write("it('ships free', () => expect(fee(50)).toBe(0))\n")
+        md = render_markdown(analyze("- Orders from $50 get free shipping.",
+                                     "- Orders from $35 get free shipping.", self.root))
+        self.assertIn("\\_\\_tests\\_\\_/fee.js:1", md)
+
 
 if __name__ == "__main__":
     unittest.main()

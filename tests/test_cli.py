@@ -162,3 +162,43 @@ class CliTests(unittest.TestCase):
             shutil.copy(V2, new_ac)
             _, out = run("--ac", new_ac, "--repo", tmp, "-f", "json")
             self.assertEqual({c["status"] for c in json.loads(out)["criteria"]}, {"added"})
+
+    def test_glossary_values_must_be_words(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "g.json")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write('{"order": ["cart"]}')
+            with self.assertRaises(SystemExit) as stop, contextlib.redirect_stderr(io.StringIO()) as err:
+                run(V1, V2, "--repo", DEMO, "--glossary", path)
+            self.assertEqual(stop.exception.code, 2)
+            self.assertIn("--glossary must be", err.getvalue())
+
+    @unittest.skipIf(shutil.which("git") is None, "git not installed")
+    def test_criteria_files_in_git(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            def git(*a):
+                subprocess.run(["git", *a], cwd=tmp, check=True, capture_output=True)
+
+            git("init", "-q")
+            git("-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "empty", "--allow-empty")
+            story = os.path.join(tmp, "story.md")
+            with open(story, "w", encoding="utf-8") as fh:
+                fh.write("## Acceptance criteria\n- AC1: Orders from $35 get free shipping.\n\n"
+                         "## Notes\nLive in 7 shops.\n")
+            # A file that is new since --base: only its criteria, not the rest of the story.
+            _, out = run("--ac", story, "--repo", tmp, "--format", "json")
+            self.assertEqual([c["id"] for c in json.loads(out)["criteria"]], ["AC1"])
+            # A file that is in neither version is a typo, not "nothing changed".
+            with self.assertRaises(SystemExit) as stop, contextlib.redirect_stderr(io.StringIO()) as err:
+                run("--ac", os.path.join(tmp, "stroy.md"), "--head", "HEAD", "--repo", tmp)
+            self.assertEqual(stop.exception.code, 2)
+            self.assertIn("neither", err.getvalue())
+            # A folder that is gone from the checkout does not hide what git has in it.
+            os.makedirs(os.path.join(tmp, "docs"))
+            moved = os.path.join(tmp, "docs", "story.md")
+            shutil.copy(story, moved)
+            git("add", ".")
+            git("-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "docs")
+            shutil.rmtree(os.path.join(tmp, "docs"))
+            _, out = run("--ac", moved, "--head", "HEAD", "--repo", tmp, "--format", "json")
+            self.assertEqual(json.loads(out)["criteria"], [])

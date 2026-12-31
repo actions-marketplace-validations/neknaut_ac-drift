@@ -20,7 +20,7 @@ Scenario: free shipping over the threshold          a Gherkin scenario, with its
 Nested bullets, Gherkin steps, `Examples:` tables and wrapped lines are folded into the
 criterion above them. Any other paragraph is a criterion too, except a line that ends with a
 colon and only introduces a list. If a document is nothing but plain lines, every line is one.
-HTML comments, such as the hints in issue templates, are ignored.
+HTML comments, such as the hints in issue templates, and YAML front matter are ignored.
 
 Recognised ID prefixes: `AC`, `SC`, `REQ`, `R`, `US`, `TC`, followed by a number
 (`AC1`, `AC-2`, `REQ 3.1`, `[AC4]`, `**AC5:**`).
@@ -29,7 +29,7 @@ Recognised ID prefixes: `AC`, `SC`, `REQ`, `R`, `US`, `TC`, followed by a number
 
 With IDs, the old and new versions of a criterion are paired by ID, even when the wording
 changes a lot. If you insert a criterion and the later ones are renumbered, they are still
-recognised by their text. Without IDs they are paired by similar wording, and a full rewrite shows
+recognised by their text, and the report shows both numbers ("AC4 (was AC3)"). Without IDs they are paired by similar wording, and a full rewrite shows
 up as one criterion removed and another added. Both are reported, but the pairing gives a
 cleaner diff and a suggested replacement value.
 
@@ -45,7 +45,8 @@ so editing the context does not trigger anything. `--section` picks a different 
 Matching works best on what tests actually contain:
 
 - **Numbers** in any common notation: `$1,500`, `$1,500.00`, `$1.5k`, `1,500 USD`, `2 million`,
-  `30%`, `30 minutes`, `500ms`, and in words up to ninety-nine (`eight`, `two weeks`).
+  `30%` or `30 percent`, `30 minutes`, `12 tháng`, `500ms`, and in words up to ninety-nine
+  (`eight`, `two weeks`).
   Tests may write them differently (`1_500`, `150000` cents, `0.3`, `1800`, `days=14`).
 - **Exact strings** in quotes or backticks: coupon codes, error messages, status names.
 - **Distinctive words**: `guest`, `refund`, `VIP` rather than `user`, `works`, `correctly`.

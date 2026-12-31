@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
-from .criteria import Criterion, is_unchanged, pair_criteria, parse_criteria
+from .criteria import Criterion, _norm_id, is_unchanged, pair_criteria, parse_criteria
 from .scan import Unit, collect_units
-from .text import (Lexicon, Num, close, comparisons, contains_phrase, fold, format_like, is_int, negations,
-                   UNIT_WORDS, counted_in, parse_numbers, quoted_strings, split_camel, stem, without_numbers)
+from .text import (CODE_SUFFIX, Lexicon, Num, close, comparisons, contains_phrase, fold, format_like, is_int,
+                   negations, UNIT_WORDS, counted_in, parse_numbers, quoted_strings, split_camel, stem,
+                   without_numbers)
 
 CONFIDENCE = {"low": 1, "medium": 2, "high": 3}
 
@@ -89,8 +90,16 @@ class Change:
 
     @property
     def label(self) -> str:
+        """The criterion's ID in the current version, so that renumbering does not repeat a label."""
         crit = self.new or self.old
-        return (self.old and self.old.id) or (self.new and self.new.id) or (crit.label if crit else "?")
+        return (self.new and self.new.id) or (self.old and self.old.id) or (crit.label if crit else "?")
+
+    @property
+    def was(self) -> Optional[str]:
+        """The ID it had before, if it was renumbered."""
+        if self.old and self.new and self.old.id and self.new.id and _norm_id(self.old.id) != _norm_id(self.new.id):
+            return self.old.id
+        return None
 
 
 @dataclass
@@ -106,6 +115,16 @@ class Result:
 
     def count(self, level: str) -> int:
         return sum(1 for f in self.findings() if f.confidence == level)
+
+
+def best_by_test(findings: Iterable[Finding]) -> Dict[Tuple[str, str, int], str]:
+    """The highest confidence of each flagged test: one flagged for two criteria is one test to review."""
+    best: Dict[Tuple[str, str, int], str] = {}
+    for f in findings:
+        key = (f.path, f.test, f.line)
+        if key not in best or CONFIDENCE[f.confidence] > CONFIDENCE[best[key]]:
+            best[key] = f.confidence
+    return best
 
 
 def _unique(nums: List[Num]) -> List[Num]:
@@ -393,7 +412,7 @@ def _named_for(ch: Change, old: Num, raw: str, code: str) -> bool:
     """``MIN_PASSWORD_LENGTH == 8`` for "passwords of at least 8 characters": a small number is no
     longer just any 8 when it is set to, or compared with, a name that uses the criterion's words.
     ``order_id=3`` uses "order" too, but an id is not a number of days."""
-    value = re.escape(raw) + r"(?![\w.])"
+    value = re.escape(raw) + CODE_SUFFIX + r"(?![\w.])"
     name = r"(?<![\w.])([A-Za-z_][\w.]*)"
     patterns = (name + r"[\"']?\s*(?:[=:]|[=!]==?|[<>]=?)\s*" + value,  # NAME = 8, name: 8, len(name) >= 8
                 name + r"\)\s*(?:[=!]==?|[<>]=?)\s*" + value,
@@ -422,8 +441,9 @@ def _bound_elsewhere(ch: Change, old: Num, raw: str, code: str) -> bool:
     """
     dim = (old.kind if old.kind in ("%", "time", "size")
            else "money" if any(factor == 100 for _, factor in old.alts) else "")
-    names = [m.group(1) for m in re.finditer(_BOUND_NAME + re.escape(raw) + r"(?![\w.])", code)]
-    if not names or len(names) < len(re.findall(r"(?<![\w.])" + re.escape(raw) + r"(?![\w.])", code)):
+    value = re.escape(raw) + CODE_SUFFIX + r"(?![\w.])"
+    names = [m.group(1) for m in re.finditer(_BOUND_NAME + value, code)]
+    if not names or len(names) < len(re.findall(r"(?<![\w.])" + value, code)):
         return False
     criterion = ch.context | set(ch.removed_words) | set(ch.added_words)
     unlike = OTHER_QUANTITIES if dim == "time" else OTHER_QUANTITIES | TIME_NAMES if dim else TIME_NAMES
@@ -452,14 +472,14 @@ def _untested(ch: Change, values: Set[float], strings: List[Tuple[str, str]]) ->
 
 
 def analyze(old_text: str, new_text: str, root: str = ".", *, include: Sequence[str] = (),
-            exclude: Sequence[str] = (), glossary: Optional[Dict[str, str]] = None,
+            exclude: Sequence[str] = (), also: Sequence[str] = (), glossary: Optional[Dict[str, str]] = None,
             min_confidence: str = "medium") -> Result:
-    return analyze_history([old_text], new_text, root, include=include, exclude=exclude,
+    return analyze_history([old_text], new_text, root, include=include, exclude=exclude, also=also,
                            glossary=glossary, min_confidence=min_confidence)
 
 
 def analyze_history(old_texts: Sequence[str], new_text: str, root: str = ".", *, include: Sequence[str] = (),
-                    exclude: Sequence[str] = (), glossary: Optional[Dict[str, str]] = None,
+                    exclude: Sequence[str] = (), also: Sequence[str] = (), glossary: Optional[Dict[str, str]] = None,
                     min_confidence: str = "medium") -> Result:
     """Compare the current criteria with several earlier versions, newest first.
 
@@ -488,7 +508,7 @@ def analyze_history(old_texts: Sequence[str], new_text: str, root: str = ".", *,
     if not any(versions):
         return Result(changes=[], unchanged=unchanged, files=0, tests=0)
 
-    units, files = collect_units(root, lex, include, exclude)
+    units, files = collect_units(root, lex, include, exclude, also)
     pool_values: Set[float] = set()
     pool_strings: List[Tuple[str, str]] = []
     for u in units:

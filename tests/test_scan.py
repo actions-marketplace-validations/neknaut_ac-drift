@@ -47,6 +47,18 @@ class TestFileDetection(unittest.TestCase):
                "#[cfg(test)]\nmod tests {\n    #[test]\n    fn free_shipping() {\n        assert_eq!(super::fee(50), 0);\n    }\n}\n")
         self.assertEqual(spans("src/shipping.rs", src), [("free_shipping", 5, 8), ("(module level)", 3, 9)])
 
+    def test_dotted_test_and_spec_names(self):
+        for name in ("src/fee.tests.js", "src/fee.specs.ts", "src/fee.test-d.ts", "src/order.tests.integration.js"):
+            self.assertTrue(is_test_file(name), name)
+
+    def test_test_has_to_be_a_whole_part_of_the_name(self):
+        for path in ["src/ab_testing.py", "web/user_testimonials.tsx", "src/load_tester.go", "lib/cart.spectrum.ts",
+                     "api.specification.ts", "penetration_testing.rb", "src/locale/cy.ts"]:
+            self.assertFalse(is_test_file(path), path)
+        for path in ["shop/tests.py", "shop/test.py", "src/fee/tests.rs", "app/shipping_tests.py",
+                     "cart.test.integration.ts", "src/components/Fee.cy.tsx"]:
+            self.assertTrue(is_test_file(path), path)
+
 
 class DescribeEachTests(unittest.TestCase):
     def test_rows_count_for_the_tests_in_the_block(self):
@@ -164,3 +176,33 @@ class UnitTests(unittest.TestCase):
         for line, want in (("  checkout(cart)", False), ("const x = require('x')", False),
                            ("  check(x)", True), ("  require.Equal(t, 1, x)", True), ("  requireThat(x)", True)):
             self.assertEqual(bool(ASSERT_RE.search(line)), want, line)
+
+    def test_gherkin_tags_belong_to_their_scenario(self):
+        src = ("Feature: fees\n\n# ac-drift: ignore\n@legacy\nScenario: old rule\n  Then the fee is 5\n\n"
+               "@new\nScenario: new rule\n  Then the fee is 4\n")
+        units = units_for_file("t/x.feature", src, LEX)
+        self.assertEqual([(u.name, u.start, u.ignored) for u in units if not u.name.startswith("(")],
+                         [("old rule", 4, True), ("new rule", 8, False)])
+
+    def test_gherkin_comments_and_tags_hold_no_values(self):
+        units = units_for_file("t/x.feature", "# was 50\n@ticket-50\nScenario: a\n  Then it is free\n", LEX)
+        self.assertEqual([n for u in units for ln in u.lines for n in ln.nums], [])
+
+    def test_a_comment_between_decorator_and_def(self):
+        src = ("@pytest.mark.parametrize('total', [50])\n# the limit\ndef test_free(total):\n"
+               "    assert fee(total) == 0\n")
+        self.assertEqual(spans("tests/test_x.py", src), [("test_free", 1, 4)])
+
+    def test_brackets_in_a_backticked_name(self):
+        src = ("@Test\nfun `not free :(`() {\n    assertEquals(0, fee(50))\n}\n\n"
+               "@Test\nfun `other`() {\n    assertEquals(5, fee(1))\n}\n")
+        self.assertEqual(spans("a/FeeTest.kt", src), [("not free :(", 1, 4), ("other", 6, 9)])
+
+    def test_values_in_comments_are_not_read(self):
+        src = ("it('ships', () => {\n  expect(fee(35)).toBe(0) /* was 50 */\n"
+               "  expect(code()).toBe('SHIPFREE') // was 'FREESHIP'\n})\n")
+        [unit] = units_for_file("a.test.js", src, LEX)
+        self.assertEqual([v for ln in unit.lines for _, v in ln.nums], [35, 0])
+        self.assertEqual([s for ln in unit.lines for s, _ in ln.strings], ["ships", "SHIPFREE"])
+        [unit] = units_for_file("test_a.py", "def test_x():\n    assert code() == 'B#1'  # was 'A' or 9\n", LEX)
+        self.assertEqual(([s for ln in unit.lines for s, _ in ln.strings], unit.lines[1].nums), (["B#1"], []))

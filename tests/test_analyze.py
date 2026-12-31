@@ -133,6 +133,47 @@ class ScenarioTests(unittest.TestCase):
         )
         self.assertEqual([f.test for f in res.changes[0].findings], ["free shipping"])
 
+    def test_rust_typed_literals_are_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "tests"))
+            with open(os.path.join(tmp, "tests", "fee.rs"), "w", encoding="utf-8") as fh:
+                fh.write("#[test]\nfn free_shipping_orders() {\n    assert_eq!(shipping_fee(50u32), 0);\n}\n"
+                         "#[test]\nfn free_shipping_rows() {\n    for (total, fee) in [\n        (49u32, 5u32),\n"
+                         "    ] {\n        check(total, fee);\n    }\n}\n"
+                         "#[test]\nfn rider_age() {\n    ship(Order { free: true, age: 50u32 });\n}\n")
+            res = analyze("- Orders from $50 get free shipping.", "- Orders from $35 get free shipping.", tmp)
+        self.assertEqual(summary(res), {
+            ("line 1", "free_shipping_orders"): ("high", ["50 → 35"]),
+            ("line 1", "free_shipping_rows"): ("medium", ["49 → 34"]),
+        })
+
+    def test_junit_csv_rows_with_their_own_delimiter(self):
+        java = ('@ParameterizedTest\n@CsvSource(value = {"49,5;5", "50,0;0"}, delimiter = \';\')\n'
+                'void freeShippingOrders(String total, int fee) {\n    assertEquals(fee, shippingFee(total));\n}\n')
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "ShippingTest.java"), "w", encoding="utf-8") as fh:
+                fh.write(java)
+            res = analyze("- Orders from $50 get free shipping.", "- Orders from $35 get free shipping.", tmp)
+        self.assertEqual(summary(res), {("line 1", "freeShippingOrders"): ("high", ["50,0 → 35,0"])})
+
+    def test_junit_csv_rows_without_spaces(self):
+        java = ('@ParameterizedTest\n@CsvSource({\n    "49,5",\n    "50,0",\n})\n'
+                'void freeShippingOrders(int total, int fee) {\n    assertEquals(fee, shippingFee(total));\n}\n')
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "ShippingTest.java"), "w", encoding="utf-8") as fh:
+                fh.write(java)
+            res = analyze("- Orders from $50 get free shipping.", "- Orders from $35 get free shipping.", tmp)
+        self.assertEqual(summary(res), {("line 1", "freeShippingOrders"): ("high", ["49 → 34", "50 → 35"])})
+
+    def test_an_included_rust_file_without_a_test_module(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "checks"))
+            with open(os.path.join(tmp, "checks", "fee.rs"), "w", encoding="utf-8") as fh:
+                fh.write("#[test]\nfn free_shipping_orders() {\n    assert_eq!(shipping_fee(50), 0);\n}\n")
+            res = analyze("- Orders from $50 get free shipping.", "- Orders from $35 get free shipping.", tmp,
+                          include=["checks/*.rs"])
+        self.assertEqual([f.test for f in res.findings()], ["free_shipping_orders"])
+
 
 class ContextTests(unittest.TestCase):
     def test_matching_number_without_shared_words_stays_low(self):
@@ -385,6 +426,19 @@ class SetupAndHelperTests(unittest.TestCase):
     def test_unused_helper_is_not_given_to_tests(self):
         src = "def unused(total=50):\n    return Cart(total)\n\ndef test_free_shipping():\n    assert add(1, 2) == 3\n"
         self.assertEqual(flagged({"tests/test_s.py": src}), [])
+
+    def test_a_helper_name_that_is_not_a_plain_word(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "tests"))
+            for name, text in (
+                ("Helpers.kt", "fun `cart :-( items`() = Cart(total = 50)\n"),
+                ("FeeTest.kt", "import Helpers\nimport Helpers.`cart :-( items`\n\n@Test\n"
+                               "fun freeShippingOrders() {\n    assertEquals(0, shippingFee(`cart :-( items`()))\n}\n"),
+            ):
+                with open(os.path.join(tmp, "tests", name), "w", encoding="utf-8") as fh:
+                    fh.write(text)
+            res = analyze("- Orders from $50 get free shipping.", "- Orders from $35 get free shipping.", tmp)
+        self.assertEqual([f.test for f in res.findings()], ["freeShippingOrders"])
 
 
 class BoundNameTests(unittest.TestCase):

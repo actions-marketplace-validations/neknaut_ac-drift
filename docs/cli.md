@@ -12,14 +12,15 @@ ac-drift --issue OWNER/REPO#N [--issue-old WHICH] [options]
 |---|---|
 | `OLD NEW` | two files; either one can be `-` to read standard input (`git show main:docs/checkout.md \| ac-drift - docs/checkout.md`) |
 | `--ac FILE` | a file tracked in git; the old version comes from `--base` (default `HEAD`), the new one from the working tree or `--head REF` |
-| `--issue REF` | a GitHub issue or pull request (`owner/repo#42` or its URL) and its edit history |
+| `--issue REF` | a GitHub issue or pull request (`owner/repo#42`, or the URL from the browser) and its edit history |
 | `--issue-old WHICH` | `all` (default: every earlier version), `previous` (the version before the last edit), `first`, or a date such as `2026-12-01` |
 | `--section HEADING` | read only the part under this heading; by default an "Acceptance criteria" heading is used when both versions have one |
 
 `--issue` needs a token: `GITHUB_TOKEN` or `GH_TOKEN`, or a signed-in GitHub CLI
 (`gh auth login`). For GitHub Enterprise set `GITHUB_API_URL`.
 
-A file that did not exist at `--base` counts as empty, so every criterion is *added*.
+A file that did not exist at `--base` counts as empty, so every criterion is *added*. A file that
+is in neither version is an error.
 
 ## What to scan
 
@@ -41,7 +42,7 @@ that test; on another line it skips that line (or the line under a comment line)
 
 `--glossary FILE.json` adds word mappings on top of the built-in synonyms. Keys
 are phrases as they appear in your criteria (case and accents are ignored), values are the words
-your code uses:
+your code uses, as one string each:
 
 ```json
 {
@@ -66,8 +67,8 @@ when it is piped or written to a file, not when `NO_COLOR` is set to anything, a
 `TERM=dumb`. `FORCE_COLOR` turns colour on anyway, for CI logs that show it. `--color always`
 and `--color never` override all of these. Markdown and JSON are never coloured.
 
-The JSON has a `summary` (counts) and a `criteria` list. Each criterion has `id`,
-`status`, `earlier`, `old`, `new`, `removed`, `added`, `meaning`, `untested` and `findings`; each finding has
+The JSON has a `summary` (counts) and a `criteria` list. Each criterion has `id`, `was` (the ID
+before renumbering, or null), `status`, `earlier`, `old`, `new`, `removed`, `added`, `meaning`, `untested` and `findings`; each finding has
 `path`, `test`, `line`, `end`, `score`, `confidence`, `context` (shared words) and `hits`
 (`line`, `kind`, `code`, `matches`, `suggest`).
 

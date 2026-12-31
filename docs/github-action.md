@@ -57,12 +57,12 @@ jobs:
 
 | Input | Default | |
 |---|---|---|
-| `ac-files` | | files tracked in git, separated by spaces or newlines |
+| `ac-files` | | files tracked in git, separated by spaces or newlines; a missing one is a warning, all missing is an error |
 | `base` | PR base, then `HEAD~1` | git ref with the old version of `ac-files` |
 | `old`, `new` | | two files to compare, instead of `ac-files` |
 | `section` | auto | heading to read; auto uses an "Acceptance criteria" heading when present |
 | `require-section` | `auto` | skip documents without that heading: `true`, `false`, or `auto` (required for issue edits only) |
-| `repo` | `.` | folder to scan for tests |
+| `repo` | `.` | folder to scan for tests; it has to exist |
 | `include` | | more files to scan as tests: globs relative to `repo`, separated by spaces or newlines |
 | `exclude` | | files to skip, the same way |
 | `glossary` | | JSON file with extra word mappings, as for `--glossary` |
@@ -87,7 +87,7 @@ carry an `ac-drift: ignore` comment on its first line or on a comment line above
 | Output | |
 |---|---|
 | `findings` | tests flagged at or above `min-confidence` |
-| `high` | high-confidence findings |
+| `high` | tests flagged with high confidence |
 | `untested` | new values or strings no test uses yet |
 
 The Markdown report is always written to the job summary. Each finding links to the line of the

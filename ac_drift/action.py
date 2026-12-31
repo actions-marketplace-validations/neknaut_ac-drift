@@ -17,7 +17,7 @@ import sys
 import urllib.parse
 from typing import List, Optional, Sequence, Tuple
 
-from .analyze import CONFIDENCE, Change, Finding, Result, analyze_history
+from .analyze import CONFIDENCE, Change, Finding, Result, analyze_history, best_by_test
 from .cli import InputError, _git, _read, git_show
 from .github import GitHubError, earlier_texts, find_section, issue_revisions, select_sections, upsert_comment
 from .report import Locate, _place, fit, render_markdown
@@ -74,7 +74,20 @@ def collect_sources(event: dict, event_name: str) -> Tuple[List[Source], str]:
     if not files:
         raise SystemExit("ac-drift: set `ac-files`, or `old` and `new`, or run on `issues: edited`")
     base = _input("base") or ((event.get("pull_request") or {}).get("base") or {}).get("sha") or "HEAD~1"
-    return [(f, git_show(base, f), _read(f) if os.path.exists(f) else "") for f in files], "git"
+    sources: List[Source] = []
+    missing = []
+    for f in files:
+        old = git_show(base, f)
+        if old is None and not os.path.exists(f):
+            missing.append(f)
+        else:
+            sources.append((f, old or "", _read(f) if os.path.exists(f) else ""))
+    if missing:  # a typo in the workflow would otherwise pass forever
+        what = f"input `ac-files`: not found in {base} or in the checkout: {', '.join(missing)}"
+        if not sources:
+            raise InputError(what)
+        print(f"::warning::ac-drift: {_escape(what)}, skipped")
+    return sources, "git"
 
 
 def _issue_history(number: int, before: str, after: str) -> List[str]:
@@ -130,8 +143,8 @@ def _glossary() -> Optional[dict]:
         glossary = json.loads(_read(path))
     except ValueError as exc:
         raise InputError(f"input `glossary`: {path} is not JSON: {exc}") from exc
-    if not isinstance(glossary, dict):
-        raise InputError("input `glossary` must be a JSON object")
+    if not isinstance(glossary, dict) or not all(isinstance(v, str) for v in glossary.values()):
+        raise InputError('input `glossary` must be a JSON object of words, such as {"basket": "cart"}')
     return glossary
 
 
@@ -207,6 +220,9 @@ def main() -> int:
         comment = _choice("comment", "auto", ("auto", "true", "false"))
         annotate = _choice("annotations", "true", ("true", "false")) == "true"
         glossary = _glossary()
+        repo = _input("repo", ".") or "."
+        if not os.path.exists(repo):  # "no test files" would let fail-on pass
+            raise InputError(f"input `repo`: {repo} does not exist")
         sources, mode = collect_sources(event, os.environ.get("GITHUB_EVENT_NAME", ""))
     except InputError as exc:
         print(f"::error::ac-drift: {exc}")
@@ -241,12 +257,12 @@ def main() -> int:
             print(f"ac-drift: the criteria in {label} did not change in this edit")
             continue
         olds = _distinct(olds)
-        res = analyze_history(olds, new, _input("repo", ".") or ".", min_confidence=min_conf,
-                              include=_input("include").split(), exclude=_input("exclude").split(), glossary=glossary)
+        res = analyze_history(olds, new, repo, min_confidence=min_conf, also=_input("include").split(),
+                              exclude=_input("exclude").split(), glossary=glossary)
         results.append((label, res))
 
     changed = [(label, res) for label, res in results if res.changes]
-    locate = _linker(_input("repo", ".") or ".") if changed else _place
+    locate = _linker(repo) if changed else _place
     if len(changed) == 1:
         report = render_markdown(changed[0][1], locate=locate)
     else:
@@ -255,15 +271,16 @@ def main() -> int:
         report = "## ac-drift\n\nNo acceptance criteria changed.\n"
     print(report)
     if annotate:
-        for command in annotations(changed, _input("repo", ".") or "."):
+        for command in annotations(changed, repo):
             print(command)
     _append("GITHUB_STEP_SUMMARY", fit(report, SUMMARY_LIMIT) + "\n")
 
     findings = [f for _, res in results for f in res.findings()]
-    counts = {level: sum(1 for f in findings if f.confidence == level) for level in ("high", "medium", "low")}
+    levels = list(best_by_test(findings).values())  # outputs count tests, as the report's summary does
+    counts = {level: levels.count(level) for level in ("high", "medium", "low")}
     untested = sum(len(c.untested) for _, res in results for c in res.changes)
     _append("GITHUB_OUTPUT", "".join(f"{k}={v}\n" for k, v in
-                                     {"findings": len(findings), **counts, "untested": untested}.items()))
+                                     {"findings": len(levels), **counts, "untested": untested}.items()))
 
     wants_comment = comment == "true" or (comment == "auto" and mode == "issue")
     number = _thread_number(event)
