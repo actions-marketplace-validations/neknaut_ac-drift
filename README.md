@@ -6,7 +6,7 @@
 still assert the old behaviour, with the line, the evidence and the value it should become.
 No tags, no traceability matrix, no setup: give it the old AC, the new AC and your repo.
 
-<p align="center"><img src="docs/demo.svg" alt="ac-drift comparing two versions of a user story and flagging the tests that still assert the old one" width="820"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/neknaut/ac-drift/main/docs/demo.svg" alt="ac-drift comparing two versions of a user story and flagging the tests that still assert the old one" width="820"></p>
 
 <details>
 <summary>The same output as text</summary>
@@ -53,18 +53,18 @@ AC5  added
 
 All five tests in that example pass. That is the problem: when the code and the tests were
 both written against the old criterion, nothing turns red. You can run it yourself from
-[`examples/shipping`](examples/shipping).
+[`examples/shipping`](https://github.com/neknaut/ac-drift/tree/main/examples/shipping).
 
 ## Install
 
 Python 3.10+, no dependencies.
 
 ```bash
-pipx install git+https://github.com/neknaut/ac-drift
+pipx install ac-drift
 # or
-pip install git+https://github.com/neknaut/ac-drift
+pip install ac-drift
 # or run it without installing, with uv
-uvx --from git+https://github.com/neknaut/ac-drift ac-drift --help
+uvx ac-drift --help
 ```
 
 ## Use
@@ -105,7 +105,7 @@ ac-drift --coverage docs/checkout.md
 | `--color auto\|always\|never` | colour the text report (default `auto`: in a terminal, unless `NO_COLOR` is set) |
 | `--min-confidence low\|medium\|high` | hide weaker findings (default `medium`) |
 | `--fail-on never\|low\|medium\|high` | exit 1 when a finding reaches this level |
-| `--coverage` / `--fail-uncovered` | list the criteria of one spec and their tests; exit 1 if one has none ([details](docs/cli.md#coverage)) |
+| `--coverage` / `--fail-uncovered` | list the criteria of one spec and their tests; exit 1 if one has none ([details](https://github.com/neknaut/ac-drift/blob/main/docs/cli.md#coverage)) |
 | `--include GLOB` / `--exclude GLOB` | override which files count as tests |
 | `--glossary FILE.json` | extra word mappings, e.g. `{"subscriber": "member"}` |
 
@@ -229,7 +229,7 @@ jobs:
 The report goes to the job summary (and to a PR comment with `comment: true`), and each
 flagged test is marked on its line in the pull request's changed files. Outputs `findings`,
 `high` and `untested` can drive later steps. If your tests are not found by name, add
-`include: checks/**/*.py`; see [all inputs](docs/github-action.md#inputs).
+`include: checks/**/*.py`; see [all inputs](https://github.com/neknaut/ac-drift/blob/main/docs/github-action.md#inputs).
 
 ## With AI coding agents
 
@@ -247,19 +247,19 @@ The plugin brings the scanner with it, so there is nothing else to install (Pyth
 It has a hook, which reports stale tests right after Claude edits a spec, and a skill, which
 has Claude run the scanner, open every flagged test, decide whether it is really stale and
 propose the fix, also where text matching cannot see, such as values computed from
-constants. To use only the skill, copy [`skills/ac-drift`](skills/ac-drift) into
+constants. To use only the skill, copy [`skills/ac-drift`](https://github.com/neknaut/ac-drift/tree/main/skills/ac-drift) into
 `.claude/skills/` and install the scanner as above.
 
-**[Spec Kit](integrations/spec-kit/README.md)**, **Codex, Cursor, Copilot** (an `AGENTS.md`
-snippet) and **pre-commit**: see [Using ac-drift with AI coding agents](docs/agents.md).
+**[Spec Kit](https://github.com/neknaut/ac-drift/blob/main/integrations/spec-kit/README.md)**, **Codex, Cursor, Copilot** (an `AGENTS.md`
+snippet) and **pre-commit**: see [Using ac-drift with AI coding agents](https://github.com/neknaut/ac-drift/blob/main/docs/agents.md).
 
 ## Documentation
 
-- [Writing criteria ac-drift can follow](docs/writing-criteria.md)
-- [How it works](docs/how-it-works.md), including how confidence is scored
-- [Command line reference](docs/cli.md)
-- [GitHub Action reference](docs/github-action.md)
-- [AI coding agents, Spec Kit and pre-commit](docs/agents.md)
+- [Writing criteria ac-drift can follow](https://github.com/neknaut/ac-drift/blob/main/docs/writing-criteria.md)
+- [How it works](https://github.com/neknaut/ac-drift/blob/main/docs/how-it-works.md), including how confidence is scored
+- [Command line reference](https://github.com/neknaut/ac-drift/blob/main/docs/cli.md)
+- [GitHub Action reference](https://github.com/neknaut/ac-drift/blob/main/docs/github-action.md)
+- [AI coding agents, Spec Kit and pre-commit](https://github.com/neknaut/ac-drift/blob/main/docs/agents.md)
 
 ## Limits
 
@@ -287,4 +287,4 @@ glossaries for other languages.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](https://github.com/neknaut/ac-drift/blob/main/LICENSE)

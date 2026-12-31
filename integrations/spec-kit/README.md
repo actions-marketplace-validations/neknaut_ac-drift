@@ -15,7 +15,7 @@ From v0.7.0 each release also carries the extension as a zip:
 specify extension add ac-drift --from https://github.com/neknaut/ac-drift/releases/latest/download/ac-drift-spec-kit.zip
 ```
 
-Install the scanner too (`pipx install git+https://github.com/neknaut/ac-drift`), or let
+Install the scanner too (`pipx install ac-drift`), or let
 the command run it with `uvx`.
 
 **What it can and cannot see.** It compares a spec file with its previous version. An edit

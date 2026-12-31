@@ -28,7 +28,7 @@ sh "${CLAUDE_SKILL_DIR}/scripts/ac-drift" --issue owner/repo#42 --repo . --forma
 
 The script runs the scanner that ships with the plugin (Python 3.10+, nothing to install).
 If the skill was copied on its own, it uses an installed `ac-drift` instead
-(`pip install git+https://github.com/neknaut/ac-drift`).
+(`pip install ac-drift`).
 
 The JSON lists each changed criterion with `findings` (test, file, line, matching
 evidence, suggested replacement) and `untested` (new values no test uses yet).
