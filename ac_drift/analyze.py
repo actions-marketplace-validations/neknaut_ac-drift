@@ -79,6 +79,7 @@ class Change:
     removed_words: List[str] = field(default_factory=list)
     added_words: List[str] = field(default_factory=list)
     context: Set[str] = field(default_factory=set)
+    string_words: Set[str] = field(default_factory=set)  # words inside quoted values: "http", "dark mode"
     meaning: str = ""  # negation | comparison | condition: the rule changed without losing a value
     meaning_text: str = ""  # the same, for people
     rule: str = ""  # the one comparison both versions use ("at least"): a value passes or fails it
@@ -87,6 +88,7 @@ class Change:
     findings: List[Finding] = field(default_factory=list)
     untested: List[str] = field(default_factory=list)
     earlier: bool = False  # drift left over from an edit before the latest one
+    demoted: int = 0  # reports hidden because many tests use the same values and nothing else ties them
 
     @property
     def label(self) -> str:
@@ -198,6 +200,7 @@ def _diff(old: Optional[Criterion], new: Optional[Criterion], all_new_numbers: L
     ch.removed_words = sorted((okw - nkw) - all_new_words - in_strings - units)
     ch.added_words = sorted(nkw - okw - units)
     ch.context = okw
+    ch.string_words = in_strings
     if old and new:
         _diff_meaning(ch, old.text, new.text)
     return ch
@@ -460,6 +463,41 @@ def _score(ch: Change, unit: Unit) -> Optional[Finding]:
     return _Scorer(ch, unit).finding()
 
 
+FLOOD = 20  # more reports than anyone reads for one change: keep those with another tie to the rule
+_IDENTIFIER = re.compile(r"\b(?:\w+_\w+|[A-Za-z]*[a-z][A-Z]\w*|[A-Z]{2,}[a-z]\w*)\b")
+
+
+def _squash(text: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", text.lower())
+
+
+def _prune_flood(ch: Change, found: List[Tuple[Finding, Unit]], units: Sequence[Unit]) -> int:
+    """A common value (exit code 0, "http") in a large suite matches hundreds of tests. Then only
+    those keep medium or above that something else ties to this rule: a word of it that few tests
+    use, an identifier it names (URLField, no_args_is_help) or two of its words in the test's name.
+    Returns how many were lowered."""
+    shown = [(f, u) for f, u in found if f.score >= MEDIUM]
+    if len(shown) <= FLOOD:
+        return 0
+    common = max(FLOOD, len(units) // 20)
+    subject = ch.context - ch.string_words  # the value itself is what every one of these tests has
+    rare = {w for w in subject if sum(w in u.tokens for u in units) <= common}
+    text = " ".join(c.text for c in (ch.old, ch.new) if c)
+    names = {s for s in map(_squash, _IDENTIFIER.findall(text)) if len(s) > 4}
+    loose = []
+    for f, unit in shown:
+        if rare & unit.tokens or len(subject & unit.name_tokens) >= 2:
+            continue
+        source = _squash(unit.name + " ".join(ln.text for ln in unit.lines))
+        if not any(n in source for n in names):
+            loose.append(f)
+    if len(loose) == len(shown):
+        return 0  # nothing is tied any closer: hiding all of them would hide the real one too
+    for f in loose:
+        f.score, f.confidence = MEDIUM - 1, "low"
+    return len(loose)
+
+
 def _untested(ch: Change, values: Set[float], strings: List[Tuple[str, str]]) -> List[str]:
     out: List[str] = []
     for n in ch.added_numbers:
@@ -524,8 +562,10 @@ def analyze_history(old_texts: Sequence[str], new_text: str, root: str = ".", *,
     for index, changes in enumerate(versions):
         for ch in changes:
             if ch.old is not None:
-                found = [f for f in (_score(ch, u) for u in units if not u.ignored)
-                         if f and CONFIDENCE[f.confidence] >= floor]
+                scored = [(f, u) for f, u in ((_score(ch, u), u) for u in units if not u.ignored) if f]
+                demoted = _prune_flood(ch, scored, units)
+                ch.demoted = demoted if floor > CONFIDENCE["low"] else 0
+                found = [f for f, _ in scored if CONFIDENCE[f.confidence] >= floor]
                 found.sort(key=lambda f: (-f.score, f.path, f.line))
                 ch.findings = found
             if ch.new is not None:

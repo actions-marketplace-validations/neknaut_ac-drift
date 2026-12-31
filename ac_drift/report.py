@@ -30,6 +30,12 @@ def _diff_summary(ch: Change) -> List[str]:
     return parts
 
 
+def _demoted(ch: Change) -> str:
+    tests = "test uses" if ch.demoted == 1 else "tests use"
+    return (f"{ch.demoted} more {tests} these values, with nothing else tying them to this rule "
+            "(--min-confidence low lists them)")
+
+
 def headline(res: Result) -> str:
     if not res.changes:
         return "ac-drift: no acceptance criteria changed."
@@ -115,6 +121,8 @@ def render_text(res: Result, color: bool = False) -> str:
             out.append(f"  {paint(level, f.confidence)}{' ' * (7 - len(level))} {f.path}:{f.line}  {f.test}")
             for hit in f.hits:
                 out += [f"          {x}" for x in _hit_text(hit, paint)]
+        if ch.demoted:
+            out.append(f"  {paint(_demoted(ch), 'muted')}")
         if ch.old and not ch.findings and res.files and (
                 ch.removed_numbers or ch.removed_strings or ch.removed_words or ch.meaning):
             out.append(f"  {paint('no test seems to assert the old wording', 'muted')}")
@@ -185,6 +193,8 @@ def render_markdown(res: Result, title: str = "ac-drift", locate: Locate = _plac
                     else:
                         evidence = _code(hit.code) + {"boundary": " (boundary)", "meaning": " (same subject, the rule changed)"}.get(hit.kind, "")
                     out.append(f"| {conf} | {test} | {evidence} | {_code(hit.suggest) if hit.suggest else ''} |")
+        if ch.demoted:
+            out += ["", _demoted(ch)]
         if ch.untested:
             out += ["", "Untested: " + ", ".join(_code(u) for u in ch.untested)]
     return "\n".join(out) + "\n"
@@ -221,6 +231,7 @@ def to_dict(res: Result) -> dict:
                 "meaning": ch.meaning_text or None,
                 "findings": [_finding(f) for f in ch.findings],
                 "untested": ch.untested,
+                "demoted": ch.demoted,
             }
             for ch in res.changes
         ],
