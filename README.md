@@ -187,6 +187,8 @@ wrong. Edits elsewhere in the issue, and issues without that section, are ignore
 comment is updated, not repeated. The text is compared with every earlier version, so a test
 left behind three edits ago stays listed until it is fixed.
 
+See the comment it posted on [an example story](https://github.com/neknaut/ac-drift/issues/36).
+
 ```yaml
 # .github/workflows/ac-drift.yml
 on:

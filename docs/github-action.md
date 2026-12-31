@@ -5,6 +5,8 @@ GitHub-hosted runners already have.
 
 ## When someone edits the criteria in an issue
 
+See the comment it posted on [an example story](https://github.com/neknaut/ac-drift/issues/36).
+
 ```yaml
 on:
   issues:
