@@ -155,7 +155,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--issue-old", default="all", metavar="WHICH",
                    help="earlier version to compare with: all (default), previous, first, or a date like 2026-12-01")
     p.add_argument("--section", metavar="HEADING",
-                   help='only read the part under this heading (default: an "Acceptance criteria" heading if any)')
+                   help='only read what is under headings with this name (default: "Acceptance criteria" headings if any)')
     p.add_argument("--repo", "-C", default=".", metavar="DIR", help="where to look for tests (default: .)")
     p.add_argument("--include", action="append", default=[], metavar="GLOB", help="scan these files as tests (repeatable)")
     p.add_argument("--exclude", action="append", default=[], metavar="GLOB", help="skip these files (repeatable)")

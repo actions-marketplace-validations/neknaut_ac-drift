@@ -63,6 +63,8 @@ Python 3.10+, no dependencies.
 pipx install git+https://github.com/neknaut/ac-drift
 # or
 pip install git+https://github.com/neknaut/ac-drift
+# or run it without installing, with uv
+uvx --from git+https://github.com/neknaut/ac-drift ac-drift --help
 ```
 
 ## Use
@@ -236,7 +238,9 @@ for what text matching cannot see, such as values computed from constants and fi
 /plugin install ac-drift@ac-drift
 ```
 
-Or copy [`skills/ac-drift`](skills/ac-drift) into `.claude/skills/`.
+The plugin brings the scanner with it, so there is nothing else to install (Python 3.10+).
+Or copy [`skills/ac-drift`](skills/ac-drift) into `.claude/skills/` and install the scanner
+as above.
 
 ## Documentation
 
