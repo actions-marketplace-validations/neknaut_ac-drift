@@ -4,5 +4,6 @@
   "description": "Find tests that still assert acceptance criteria that have changed, then fix or confirm them.",
   "author": { "name": "neknaut" },
   "homepage": "https://github.com/neknaut/ac-drift",
-  "license": "MIT"
+  "license": "MIT",
+  "network": { "hosts": ["api.github.com"] }
 }

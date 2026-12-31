@@ -6,6 +6,11 @@ All notable changes are listed here. The format follows
 
 ## [0.7.1] - 2026-12-31
 
+### Added
+
+- A plugin icon, and the one host the plugin reaches (`api.github.com`, for criteria kept in
+  issues) declared in `plugin.json`.
+
 ### Fixed
 
 - When more than 20 tests matched one change, 0.7.0 lowered those it could not tie to the
