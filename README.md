@@ -63,6 +63,8 @@ Python 3.10+, no dependencies.
 pipx install git+https://github.com/neknaut/ac-drift
 # or
 pip install git+https://github.com/neknaut/ac-drift
+# or run it without installing, with uv
+uvx --from git+https://github.com/neknaut/ac-drift ac-drift --help
 ```
 
 ## Use
@@ -87,6 +89,9 @@ ac-drift old.md new.md --format json
 
 # fail CI when a likely stale test is found
 ac-drift --ac docs/checkout.md --base origin/main --fail-on medium
+
+# which criteria have no test at all (for example, after an agent wrote the tests)
+ac-drift --coverage docs/checkout.md
 ```
 
 | Option | |
@@ -95,11 +100,12 @@ ac-drift --ac docs/checkout.md --base origin/main --fail-on medium
 | `--ac FILE --base REF [--head REF]` | read the old (and optionally new) version from git |
 | `--issue OWNER/REPO#N` | read a GitHub issue or PR body and its edit history (uses `GITHUB_TOKEN` or `gh`) |
 | `--issue-old all\|previous\|first\|DATE` | which earlier version of the issue to compare with (default `all`) |
-| `--section HEADING` | only read the part under this heading |
+| `--section HEADING` | only read what is under headings with this name |
 | `--format text\|md\|json` | output format |
 | `--color auto\|always\|never` | colour the text report (default `auto`: in a terminal, unless `NO_COLOR` is set) |
 | `--min-confidence low\|medium\|high` | hide weaker findings (default `medium`) |
 | `--fail-on never\|low\|medium\|high` | exit 1 when a finding reaches this level |
+| `--coverage` / `--fail-uncovered` | list the criteria of one spec and their tests; exit 1 if one has none ([details](docs/cli.md#coverage)) |
 | `--include GLOB` / `--exclude GLOB` | override which files count as tests |
 | `--glossary FILE.json` | extra word mappings, e.g. `{"subscriber": "member"}` |
 
@@ -107,8 +113,8 @@ ac-drift --ac docs/checkout.md --base origin/main --fail-on medium
 
 Anything readable works: bullets, numbered lists, `AC1:` lines, `## AC1` headings, tables,
 paragraphs, or Gherkin `Scenario:` blocks. Old and new are paired by ID and wording, so
-inserting a criterion and renumbering the rest is fine. If the document has an "Acceptance criteria" heading (or
-"Definition of done"), only that part is read, so the rest of an issue can change freely.
+inserting a criterion and renumbering the rest is fine. If the document has "Acceptance criteria" headings (or
+"Definition of done"), only those parts are read, so the rest of an issue can change freely.
 
 ## What it catches
 
@@ -225,18 +231,27 @@ flagged test is marked on its line in the pull request's changed files. Outputs 
 `high` and `untested` can drive later steps. If your tests are not found by name, add
 `include: checks/**/*.py`; see [all inputs](docs/github-action.md#inputs).
 
-## Claude Code skill
+## With AI coding agents
 
-The scanner matches text, so it can be wrong. The bundled skill has an agent run it, open
-every flagged test, decide whether it is really stale, and propose the fix; it also looks
-for what text matching cannot see, such as values computed from constants and fixtures.
+Agents write new tests for a new rule and leave the old ones green. ac-drift can put the
+stale tests in front of the agent as soon as the spec changes.
+
+**Claude Code**
 
 ```text
 /plugin marketplace add neknaut/ac-drift
 /plugin install ac-drift@ac-drift
 ```
 
-Or copy [`skills/ac-drift`](skills/ac-drift) into `.claude/skills/`.
+The plugin brings the scanner with it, so there is nothing else to install (Python 3.10+).
+It has a hook, which reports stale tests right after Claude edits a spec, and a skill, which
+has Claude run the scanner, open every flagged test, decide whether it is really stale and
+propose the fix, also where text matching cannot see, such as values computed from
+constants. To use only the skill, copy [`skills/ac-drift`](skills/ac-drift) into
+`.claude/skills/` and install the scanner as above.
+
+**[Spec Kit](integrations/spec-kit/README.md)**, **Codex, Cursor, Copilot** (an `AGENTS.md`
+snippet) and **pre-commit**: see [Using ac-drift with AI coding agents](docs/agents.md).
 
 ## Documentation
 
@@ -244,6 +259,7 @@ Or copy [`skills/ac-drift`](skills/ac-drift) into `.claude/skills/`.
 - [How it works](docs/how-it-works.md), including how confidence is scored
 - [Command line reference](docs/cli.md)
 - [GitHub Action reference](docs/github-action.md)
+- [AI coding agents, Spec Kit and pre-commit](docs/agents.md)
 
 ## Limits
 

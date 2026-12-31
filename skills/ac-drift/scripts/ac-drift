@@ -1,0 +1,22 @@
+#!/bin/sh
+# Runs ac-drift for the skill and the plugin's hook: the copy that ships with the plugin, so
+# nothing has to be installed, or else an installed one.
+for py in python3 python; do
+  "$py" -c 'import sys; sys.exit(sys.version_info < (3, 10))' >/dev/null 2>&1 || continue
+  exec "$py" -c '
+import os, shutil, subprocess, sys
+script = os.path.realpath(sys.argv.pop(1))
+root = os.path.normpath(os.path.join(script, "..", "..", "..", ".."))
+if os.path.isfile(os.path.join(root, "ac_drift", "cli.py")):
+    sys.path.insert(0, root)
+elif shutil.which("ac-drift"):  # the skill was copied without the package
+    sys.exit(subprocess.call([shutil.which("ac-drift"), *sys.argv[1:]]))
+try:
+    from ac_drift.cli import main
+except ImportError:
+    print("ac-drift is not installed: pip install git+https://github.com/neknaut/ac-drift", file=sys.stderr)
+    sys.exit(2)
+sys.exit(main())' "$0" "$@"
+done
+echo "ac-drift: needs Python 3.10 or newer on PATH" >&2
+exit 2

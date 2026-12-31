@@ -1,2 +1,2 @@
-* text=auto eol=lf
-*.svg text eol=lf
+# Windows checkouts (autocrlf) must not turn the shell script's line endings into CRLF.
+skills/ac-drift/scripts/* text eol=lf

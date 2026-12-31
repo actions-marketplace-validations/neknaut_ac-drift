@@ -22,7 +22,7 @@ criterion above them. Any other paragraph is a criterion too, except a line that
 colon and only introduces a list. If a document is nothing but plain lines, every line is one.
 HTML comments, such as the hints in issue templates, and YAML front matter are ignored.
 
-Recognised ID prefixes: `AC`, `SC`, `REQ`, `R`, `US`, `TC`, followed by a number
+Recognised ID prefixes: `AC`, `SC`, `REQ`, `R`, `US`, `TC`, `FR`, `NFR`, followed by a number
 (`AC1`, `AC-2`, `REQ 3.1`, `[AC4]`, `**AC5:**`).
 
 ## Use IDs
@@ -33,12 +33,14 @@ recognised by their text, and the report shows both numbers ("AC4 (was AC3)"). W
 up as one criterion removed and another added. Both are reported, but the pairing gives a
 cleaner diff and a suggested replacement value.
 
-## Keep criteria in their own section
+## Keep criteria in their own sections
 
 In an issue or story that also has context, notes and designs, put the criteria under a
 heading such as `## Acceptance criteria` (or `Acceptance`, `ACs`, `Definition of done`,
-or a bold line like `**Acceptance criteria**`). ac-drift then reads only that section,
-so editing the context does not trigger anything. `--section` picks a different heading.
+or a bold line like `**Acceptance criteria**`). ac-drift then reads only those sections,
+so editing the context does not trigger anything. A file may hold several, one per story:
+all of them are read, also when a heading names its story (`## Refunds: acceptance criteria`).
+`--section` picks a different heading.
 
 ## Write the values tests will use
 

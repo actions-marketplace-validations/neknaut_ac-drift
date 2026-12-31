@@ -4,10 +4,25 @@ All notable changes are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.7.0] - 2026-12-31
+
+### Added
+
+- `--coverage` lists which criteria of a spec have a test: tested, values not tested, or no
+  test, each with the tests and why. `--fail-uncovered` exits 1 when one is not tested.
+- The Claude Code plugin checks a spec as soon as the agent edits it and tells it which tests
+  are stale (`AC_DRIFT_HOOK=off` turns this off). The plugin runs its own copy of ac-drift, so
+  nothing else has to be installed; it needs Python 3.10 or newer.
+- A Spec Kit extension (`ac-drift-spec-kit.zip` on the release), a pre-commit hook and, in
+  [docs/agents.md](https://github.com/neknaut/ac-drift/blob/main/docs/agents.md), a setup for agents that read `AGENTS.md`.
+- `python benchmark/releases.py` measures ac-drift on behaviour changes between releases of
+  Django, Werkzeug and Click; the results are in [how-it-works](https://github.com/neknaut/ac-drift/blob/main/docs/how-it-works.md#on-real-releases).
 
 ### Changed
 
+- When a common value (exit code `0`, `"http"`) would report more than 20 tests for one
+  change, those that nothing else ties to the criterion are lowered to low confidence. The
+  report says how many, and the JSON has `demoted`.
 - The GitHub Action's `include` input adds files to the built-in test detection, as its
   documentation says. Before, it replaced the detection. `--include` on the command line still
   replaces it.
@@ -18,6 +33,11 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- A file with several "Acceptance criteria" sections (one per story, or a Kiro spec) was read
+  only up to the end of the first, so changes in the others were missed.
+- Line numbers of criteria under such a heading were counted from the heading, not from the
+  top of the file.
+- `FR-001` and `NFR-1` were not read as criterion IDs, as Spec Kit writes them.
 - A `repo` folder or a file in `ac-files` that did not exist passed silently, so `fail-on` never
   stopped anything, and so did `--ac` with a misspelled file and `--head`. It is an error now
   (a warning when other listed files exist).
@@ -293,7 +313,7 @@ All notable changes are listed here. The format follows
 - CLI with git mode (`--ac`, `--base`), text, Markdown and JSON output, and `--fail-on` for CI.
 - GitHub Action, Claude Code skill and plugin manifest.
 
-[Unreleased]: https://github.com/neknaut/ac-drift/compare/v0.6.0...HEAD
+[0.7.0]: https://github.com/neknaut/ac-drift/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/neknaut/ac-drift/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/neknaut/ac-drift/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/neknaut/ac-drift/compare/v0.4.1...v0.4.2

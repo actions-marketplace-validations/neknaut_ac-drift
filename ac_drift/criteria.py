@@ -15,6 +15,7 @@ class Criterion:
     line: int  # 1-based line in the source document
     id: Optional[str] = None
     gherkin: bool = field(default=False, repr=False)
+    kind: str = field(default="item", repr=False, compare=False)  # item | row | scenario | heading | paragraph
 
     @property
     def label(self) -> str:
@@ -25,7 +26,7 @@ _FENCE = re.compile(r"^\s*(```|~~~)")
 _HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.*\S)\s*$")
 _BULLET = re.compile(r"^(\s*)(?:[-*+•]|\d{1,3}[.)])\s+(?:\[[ xX]\]\s+)?(.*\S)\s*$")
 _ID = re.compile(
-    r"^\s*(?:\*\*|__)?\[?((?:AC|SC|REQ|R|US|TC)[-_ .]?\d+(?:\.\d+)*[a-z]?)\]?(?:\*\*|__)?"
+    r"^\s*(?:\*\*|__)?\[?((?:AC|SC|REQ|R|US|TC|NFR|FR)[-_ .]?\d+(?:\.\d+)*[a-z]?)\]?(?:\*\*|__)?"
     r"\s*(?:[:.)\-–—]|(?=\s))\s*(?:\*\*|__)?\s*(.*)$",
     re.I,
 )
@@ -34,6 +35,9 @@ _GHERKIN_BREAK = re.compile(r"^\s*(?:feature|rule|background|tính năng)\s*:", 
 # "**AC2:**" is bold text, not a "* " step.
 _STEP = re.compile(r"^\s*(?:(?:given|when|then|and|but)\b|\*(?!\*)|\|)\s*", re.I)
 _COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.S)
+# Stands where a section starts, when a document is cut down to its criteria sections. It is
+# blank to strip() and no line break to splitlines().
+SECTION_BREAK = "\x1f"
 _RULE = re.compile(r"^\s*(?:=+|-{2,}|(?:[-*_]\s*){3,})\s*$")
 _TABLE_RULE = re.compile(r"^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$")
 _CELL_SPLIT = re.compile(r"(?<!\\)\|")
@@ -118,16 +122,19 @@ def parse_criteria(document: str) -> List[Criterion]:
     lines = _COMMENT.sub(lambda m: "\n" * m.group(0).count("\n"), document).splitlines()
     front_matter = _front_matter_end(lines)
 
-    def start(text: str, line: int, indent: int = 0, gherkin: bool = False) -> Criterion:
+    def start(text: str, line: int, indent: int = 0, gherkin: bool = False, kind: str = "item") -> Criterion:
         nonlocal cur, cur_indent
         cid, body = _split_id(_clean(text))
-        cur = Criterion(text=_clean(body), line=line, id=cid, gherkin=gherkin)
+        cur = Criterion(text=_clean(body), line=line, id=cid, gherkin=gherkin, kind="scenario" if gherkin else kind)
         cur_indent = indent
         crits.append(cur)
         return cur
 
     for no, line in enumerate(lines, 1):
         if no - 1 <= front_matter:
+            continue
+        if line == SECTION_BREAK:  # nothing carries over from the section before it
+            cur, item, header, in_paragraph = None, None, None, False
             continue
         if _FENCE.match(line):
             continue
@@ -141,7 +148,7 @@ def parse_criteria(document: str) -> List[Criterion]:
             if not _TABLE_RULE.match(line):
                 row = _row_text(header, _cells(line))
                 if row:
-                    start(row, no)
+                    start(row, no, kind="row")
                     cur = None
             continue
         header = None
@@ -155,12 +162,12 @@ def parse_criteria(document: str) -> List[Criterion]:
             item = None
             title = heading.group(1)
             if _split_id(title)[0]:
-                start(title, no)
+                start(title, no, kind="heading")
             else:
                 cur = None
                 rule = _NUMBERING.sub("", title)
                 if re.search(r"\d", rule) and len(rule.split()) > 2:
-                    start(rule, no)  # "### Free shipping over 500,000" states a rule by itself
+                    start(rule, no, kind="heading")  # "### Free shipping over 500,000" states a rule by itself
                     cur = None
             continue
         scenario = _SCENARIO.match(line)
@@ -210,10 +217,10 @@ def parse_criteria(document: str) -> List[Criterion]:
         for par in paragraphs:
             text = " ".join(t for _, t in par).strip()
             if not text.endswith(":"):  # "Shipping rules:" only introduces what follows
-                crits.append(Criterion(text=text, line=par[0][0]))
+                crits.append(Criterion(text=text, line=par[0][0], kind="paragraph"))
         crits.sort(key=lambda c: c.line)
     else:
-        crits = [Criterion(text=t, line=n) for par in paragraphs for n, t in par]
+        crits = [Criterion(text=t, line=n, kind="paragraph") for par in paragraphs for n, t in par]
     return [c for c in crits if c.text]
 
 

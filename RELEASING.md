@@ -1,7 +1,7 @@
 # Releasing
 
 1. Update `__version__` in `ac_drift/__init__.py` and `version` in
-   `.claude-plugin/plugin.json`.
+   `.claude-plugin/plugin.json` and `integrations/spec-kit/extension.yml`.
 2. Move the entries under `## [Unreleased]` in `CHANGELOG.md` to a new
    `## [X.Y.Z] - YYYY-MM-DD` section and update the links at the bottom.
 3. Merge that change to `main`, then tag it:
@@ -15,6 +15,7 @@ The `release` workflow then:
 - checks that the tag matches `__version__` and runs the tests,
 - builds the wheel and source archive,
 - creates the GitHub release with the changelog section as notes and the files attached,
+  plus `ac-drift-spec-kit.zip` (the Spec Kit extension),
 - moves the major tag (`v0`), unless a newer version exists, so `uses: neknaut/ac-drift@v0` picks up the release,
 - publishes to PyPI, once that is set up (below).
 

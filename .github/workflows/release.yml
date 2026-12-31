@@ -44,11 +44,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python scripts/release_notes.py "$GITHUB_REF_NAME" > notes.md
+          # Not in dist/, which also goes to PyPI. "specify extension add ac-drift --from" reads it.
+          (cd integrations/spec-kit && zip -qr "$RUNNER_TEMP/ac-drift-spec-kit.zip" .)
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
             # Published on github.com, which also made the tag: keep its text, add the files.
-            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+            gh release upload "$GITHUB_REF_NAME" dist/* "$RUNNER_TEMP/ac-drift-spec-kit.zip" --clobber
           else
-            gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes-file notes.md
+            gh release create "$GITHUB_REF_NAME" dist/* "$RUNNER_TEMP/ac-drift-spec-kit.zip" --title "$GITHUB_REF_NAME" --notes-file notes.md
           fi
       - name: Move the major tag for Action users (uses neknaut/ac-drift@v0)
         run: |

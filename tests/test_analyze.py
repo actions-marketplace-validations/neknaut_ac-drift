@@ -2,7 +2,7 @@ import os
 import tempfile
 import unittest
 
-from ac_drift import analyze
+from ac_drift import analyze, analyze_history
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEMO = os.path.join(ROOT, "examples", "shipping")
@@ -50,6 +50,53 @@ def run_on(files, old, new, **kw):
             with open(path, "w", encoding="utf-8") as fh:
                 fh.write(body)
         return analyze(old, new, tmp, **kw)
+
+
+class FloodTests(unittest.TestCase):
+    """A value that many tests use, such as exit code 0, identifies no test by itself."""
+
+    OLD = "- When help is shown because no_args_is_help is enabled, the command exits with code 0."
+    NEW = "- When help is shown because no_args_is_help is enabled, the command exits with code 2."
+    UNRELATED = "def test_run_{}(runner):\n    result = runner.invoke(command, [])\n    assert result.exit_code == 0\n"
+    STALE = ("def test_bare_call(runner):\n    cmd = Command(no_args_is_help=True)\n"
+             "    result = runner.invoke(cmd)\n    assert result.exit_code == 0\n")
+
+    def run_with(self, unrelated, extra, earlier=(), **kw):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.mkdir(os.path.join(tmp, "tests"))
+            with open(os.path.join(tmp, "tests", "test_cli.py"), "w", encoding="utf-8") as fh:
+                fh.write("\n\n".join([self.UNRELATED.format(i) for i in range(unrelated)] + [extra]))
+            return analyze_history([self.OLD, *earlier], self.NEW, tmp, **kw)
+
+    def names(self, result):
+        return [f.test for c in result.changes for f in c.findings]
+
+    def test_a_flood_keeps_only_tests_tied_to_the_rule(self):
+        result = self.run_with(40, self.STALE)
+        self.assertEqual(self.names(result), ["test_bare_call"])
+        self.assertEqual(result.changes[0].demoted, 40)
+        self.assertEqual(len(self.names(self.run_with(40, self.STALE, min_confidence="low"))), 41)
+
+    def test_an_older_version_does_not_bring_the_flood_back(self):
+        result = self.run_with(40, self.STALE, earlier=["- The command exits with code 0."])
+        self.assertEqual(self.names(result), ["test_bare_call"])
+
+    def test_the_value_itself_ties_nothing(self):
+        old, new = '- A URL field assumes the "http" scheme.', '- A URL field assumes the "https" scheme.'
+        links = "\n\n".join(f'def test_link_{i}():\n    assert page().url == "http://example.com/{i}"\n'
+                            for i in range(30))
+        stale = 'def test_clean_adds_scheme():\n    assert clean("example.com") == "http://example.com"\n'
+        with tempfile.TemporaryDirectory() as tmp:
+            os.mkdir(os.path.join(tmp, "tests"))
+            with open(os.path.join(tmp, "tests", "test_urls.py"), "w", encoding="utf-8") as fh:
+                fh.write(links + "\n\n" + stale)
+            result = analyze(old, new, tmp)
+        self.assertEqual(self.names(result), ["test_clean_adds_scheme"])
+
+    def test_nothing_is_hidden_when_the_reports_are_few_or_none_is_tied(self):
+        self.assertEqual(len(self.names(self.run_with(5, self.STALE))), 6)
+        untied = self.run_with(40, "def test_nothing():\n    pass\n")
+        self.assertEqual((len(self.names(untied)), untied.changes[0].demoted), (40, 0))
 
 
 class ScenarioTests(unittest.TestCase):

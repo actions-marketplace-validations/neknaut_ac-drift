@@ -1,0 +1,17 @@
+{
+  "description": "After an edit to a spec file, list the tests that still assert the old acceptance criteria.",
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/ac-drift/scripts/ac-drift\" --hook claude-code || true",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}
