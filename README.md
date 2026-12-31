@@ -1,5 +1,9 @@
 # ac-drift
 
+[![PyPI](https://img.shields.io/pypi/v/ac-drift)](https://pypi.org/project/ac-drift/)
+[![CI](https://github.com/neknaut/ac-drift/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/neknaut/ac-drift/actions/workflows/ci.yml)
+[![GitHub Marketplace](https://img.shields.io/badge/GitHub%20Marketplace-Acceptance%20Criteria%20Drift-orange?logo=github)](https://github.com/marketplace/actions/acceptance-criteria-drift)
+
 **The PO changed one sentence. 40 tests are still green. 3 of them are checking the wrong thing.**
 
 `ac-drift` compares two versions of your acceptance criteria and points at the tests that
@@ -47,6 +51,8 @@ AC5  added
   + Free shipping is capped at 3 orders per day per user.
   diff: +3
   untested: 3 (no test uses this yet)
+
+1 criterion unchanged.
 ```
 
 </details>
@@ -276,6 +282,9 @@ snippet) and **pre-commit**: see [Using ac-drift with AI coding agents](https://
 - Common synonyms are built in (guest = anonymous, checkout = purchase, cart = basket …). If
   your code uses its own words, map them with `--glossary`, or let the skill look for them.
 - A rewrite with no numbers, strings or distinctive words in common gives little to match.
+- A common value in a large suite, such as status `200`, matches hundreds of tests. When one
+  change matches more than 20, the report shows in full those that something besides the value
+  ties to it, and lists the rest by file and line.
 - Small numbers (`1`, `3`) appear everywhere, so they count for less, unless they are set to or
   compared with a name that uses the criterion's words (`MIN_PASSWORD_LENGTH == 8`).
 - Findings are leads, not verdicts. Read them, or let the skill do it.
