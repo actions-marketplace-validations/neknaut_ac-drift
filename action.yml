@@ -2,7 +2,7 @@ name: Acceptance Criteria Drift
 description: Flag tests that still assert acceptance criteria changed in a pull request or an issue.
 author: neknaut
 branding:
-  icon: alert-triangle
+  icon: check-circle
   color: orange
 
 inputs:
