@@ -12,7 +12,8 @@ from typing import List, Optional, TextIO, Tuple
 
 from . import __version__
 from .analyze import CONFIDENCE, analyze_history
-from .github import GitHubError, earlier_texts, issue_revisions, parse_issue_ref, pick_old, select_sections
+from .coverage import cover, render
+from .github import GitHubError, earlier_texts, issue_revisions, parse_issue_ref, pick_old, select_section, select_sections
 from .report import render_json, render_markdown, render_text
 
 
@@ -143,6 +144,7 @@ def build_parser() -> argparse.ArgumentParser:
                "  git show main:docs/checkout.md | ac-drift - docs/checkout.md\n"
                "  ac-drift --ac docs/checkout.md --base origin/main --format md\n"
                "  ac-drift --issue acme/shop#42 --repo .\n"
+               "  ac-drift --coverage docs/checkout.md --repo .        (which criteria have no test)\n"
                "  ac-drift --hook pre-commit specs/login/spec.md   (see docs/agents.md)",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -168,6 +170,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="hide weaker findings (default: medium)")
     p.add_argument("--fail-on", choices=["never", "low", "medium", "high"], default="never",
                    help="exit 1 when a finding at this level or above exists (for CI)")
+    p.add_argument("--coverage", action="store_true",
+                   help="instead of drift, list which criteria of one spec (OLD, --ac or --issue) have a test")
+    p.add_argument("--fail-uncovered", action="store_true",
+                   help="with --coverage: exit 1 when a criterion has no test of it")
     p.add_argument("--version", action="version", version=f"ac-drift {__version__}")
     return p
 
@@ -193,13 +199,20 @@ def main(argv: Optional[List[str]] = None) -> int:
         parser.error("use only one of: OLD NEW, --ac FILE, --issue REF")
     if args.old == "-" and args.new == "-":
         parser.error("only one of OLD and NEW can be - (standard input)")
+    if args.coverage and (args.new or args.fail_on != "never"):
+        parser.error("--coverage reads one spec and finds no drift: give one file, and use --fail-uncovered")
+    if args.fail_uncovered and not args.coverage:
+        parser.error("--fail-uncovered goes with --coverage")
     try:
         old_texts, new_text = _load(parser, args)
     except InputError as exc:
         parser.exit(2, f"ac-drift: {exc}\n")
 
     try:
-        old_texts, new_text = select_sections(old_texts, new_text, args.section)
+        if args.coverage:
+            new_text = select_section(new_text, args.section)
+        else:
+            old_texts, new_text = select_sections(old_texts, new_text, args.section)
     except ValueError as exc:
         parser.exit(2, f"ac-drift: {exc}\n")
 
@@ -221,6 +234,8 @@ def _load(parser: argparse.ArgumentParser, args: argparse.Namespace) -> Tuple[Li
             owner, repo, number = parse_issue_ref(args.issue)
             revisions = issue_revisions(owner, repo, number)
             new_text = revisions[-1][1]
+            if args.coverage:
+                return [], new_text
             if len(revisions) == 1:
                 print(f"ac-drift: {args.issue} has never been edited, nothing to compare", file=sys.stderr)
             if args.issue_old == "all":
@@ -228,6 +243,13 @@ def _load(parser: argparse.ArgumentParser, args: argparse.Namespace) -> Tuple[Li
             old_text = pick_old(revisions, args.issue_old)
         except (ValueError, GitHubError) as exc:
             parser.exit(2, f"ac-drift: {exc}\n")
+    elif args.ac and args.coverage:
+        new = git_show(args.head, args.ac) if args.head else _read(args.ac)
+        if new is None:
+            raise InputError(f"{args.ac} is not in {args.head}")
+        return [], new
+    elif args.coverage and args.old:
+        return [], _read(args.old)
     elif args.ac:
         old = git_show(args.base, args.ac)
         new = git_show(args.head, args.ac) if args.head else _read(args.ac)
@@ -245,6 +267,11 @@ def _run(parser: argparse.ArgumentParser, args: argparse.Namespace, old_texts: L
          glossary: Optional[dict]) -> int:
     if not os.path.exists(args.repo):
         parser.error(f"--repo {args.repo} does not exist")
+    if args.coverage:
+        cov = cover(new_text, args.repo, include=args.include, exclude=args.exclude, glossary=glossary)
+        name = args.ac or args.issue or (args.old if args.old != "-" else "")
+        sys.stdout.write(render(cov, args.format, name, color=args.format == "text" and use_color(args.color, sys.stdout)))
+        return 1 if args.fail_uncovered and cov.count("tested") < len(cov.items) else 0
 
     # Failing on something the report hides would be a riddle, so --fail-on also shows it.
     min_confidence = args.min_confidence

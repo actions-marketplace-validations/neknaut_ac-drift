@@ -54,5 +54,8 @@ old value (for example `FREE_SHIPPING_FROM = 50` in the code under test).
 
 Group by criterion. For each one: the change in one line, stale tests with the proposed
 edit, tests kept and why, and new behaviour that has no test yet (from `untested`).
+To check new or agent-written tests against a whole spec, `--coverage SPEC.md` (with the
+same script) lists each criterion as tested, values not tested, or without a test; open the
+named tests before you trust a "tested".
 Do not edit files unless the user asked for fixes. If they did, change the tests and the
 code under test together, run the test suite, and report what passed and what failed.

@@ -89,6 +89,9 @@ ac-drift old.md new.md --format json
 
 # fail CI when a likely stale test is found
 ac-drift --ac docs/checkout.md --base origin/main --fail-on medium
+
+# which criteria have no test at all (for example, after an agent wrote the tests)
+ac-drift --coverage docs/checkout.md
 ```
 
 | Option | |
@@ -102,6 +105,7 @@ ac-drift --ac docs/checkout.md --base origin/main --fail-on medium
 | `--color auto\|always\|never` | colour the text report (default `auto`: in a terminal, unless `NO_COLOR` is set) |
 | `--min-confidence low\|medium\|high` | hide weaker findings (default `medium`) |
 | `--fail-on never\|low\|medium\|high` | exit 1 when a finding reaches this level |
+| `--coverage` / `--fail-uncovered` | list the criteria of one spec and their tests; exit 1 if one has none ([details](docs/cli.md#coverage)) |
 | `--include GLOB` / `--exclude GLOB` | override which files count as tests |
 | `--glossary FILE.json` | extra word mappings, e.g. `{"subscriber": "member"}` |
 

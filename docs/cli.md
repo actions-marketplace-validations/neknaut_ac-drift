@@ -4,6 +4,7 @@
 ac-drift OLD NEW [options]
 ac-drift --ac FILE [--base REF] [--head REF] [options]
 ac-drift --issue OWNER/REPO#N [--issue-old WHICH] [options]
+ac-drift --coverage SPEC [options]
 ```
 
 ## Where the criteria come from
@@ -37,6 +38,33 @@ A comment `ac-drift: ignore` on a test's first line, or on a comment line right 
 that test; on another line it skips that line (or the line under a comment line).
 `ac-drift: ignore-file` skips the whole file. Skipped tests are counted in the summary
 ("scanned 12 files, 140 tests (2 ignored)") and in the JSON as `ignored_tests`.
+
+## Coverage
+
+`--coverage` asks a different question, of one version of a spec: which criteria have a
+test? It needs no earlier version, so it checks tests you (or an agent) have just written.
+
+```bash
+ac-drift --coverage docs/checkout.md --repo .
+ac-drift --coverage --ac specs/login/spec.md --head HEAD     # the committed version
+```
+
+A criterion is **tested** when a test names its ID (`AC1`, `ac_1`, also in a comment above
+the test or the title of a `describe` block around it), or asserts one of its values and
+shares its words, or, for a rule without values, is named after it. It is **values not
+tested** when tests are about it but none uses its values, and **no test** otherwise. Each
+line says which test and why. Story titles, headers and rationale in a spec that lists its
+rules are skipped, as are "Key entities", "Assumptions" and "Out of scope" sections.
+
+Like the drift report, this reads text: it can miss a test that states a rule in other words,
+and a test that shares a value and a word with a criterion may be about something else.
+
+| Option | |
+|---|---|
+| `--coverage` | list the criteria of one spec (`SPEC`, `--ac FILE` or `--issue REF`) and their tests |
+| `--fail-uncovered` | exit 1 when a criterion is not tested |
+
+`--section`, `--repo`, `--include`, `--exclude`, `--glossary` and `--format` work as below.
 
 ## Glossary
 
@@ -85,5 +113,5 @@ exits 1 on a finding at `--fail-on` (default `high`) or above. Both are set up f
 | Code | |
 |---|---|
 | 0 | done (findings do not change this unless `--fail-on` is set) |
-| 1 | a finding at or above `--fail-on` |
+| 1 | a finding at or above `--fail-on`, or with `--fail-uncovered` a criterion without a test |
 | 2 | usage error, missing file, or GitHub/git failure |
