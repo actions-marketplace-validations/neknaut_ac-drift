@@ -637,21 +637,26 @@ _CODE_NUM_RE = re.compile(r"(?<![\w.$])(\d(?:[\d_]*\d)?(?:\.\d+)?(?:[eE][+-]?\d+
 
 
 _CODE_PRODUCT_RE = re.compile(r"(?<![\w.$*])\d[\d_]*(?:\.\d+)?(?:\s*\*\s*\d[\d_]*(?:\.\d+)?)+(?![\w.]|\s*[*/])")
+# Strings and comments, whichever starts first: "http://x" is a string, // don't is a comment.
+_CODE_OR_COMMENT = {
+    "//": re.compile(CODE_STR_RE.pattern + r"|//.*|/\*.*?(?:\*/|$)"),
+    "#": re.compile(CODE_STR_RE.pattern + r"|#.*"),
+}
 
 
 def code_literals(line: str, comment: str) -> Tuple[List[Tuple[str, float]], List[str]]:
-    """Numeric and string literals on one line of code, ignoring the trailing comment."""
+    """Numeric and string literals on one line of code, ignoring comments. ``comment`` is what
+    starts one in this language ("//" or "#"), or empty for test data."""
     strings: List[str] = []
 
     def keep(m: "re.Match[str]") -> str:
-        strings.append(m.group(0)[1:-1])
+        text = m.group(0)
+        if text[0] not in "\"'`":
+            return " "  # a comment
+        strings.append(text[1:-1])
         return '""'
 
-    rest = CODE_STR_RE.sub(keep, line)
-    if comment:
-        idx = rest.find(comment)
-        if idx >= 0:
-            rest = rest[:idx]
+    rest = _CODE_OR_COMMENT.get(comment, CODE_STR_RE).sub(keep, line)
     nums: List[Tuple[str, float]] = []
     for m in _CODE_PRODUCT_RE.finditer(rest):  # 30 * 60, 5 * 1024 * 1024
         try:
