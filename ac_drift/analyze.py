@@ -7,8 +7,9 @@ from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 from .criteria import Criterion, is_unchanged, pair_criteria, parse_criteria
 from .scan import Unit, collect_units
-from .text import (Lexicon, Num, close, comparisons, contains_phrase, fold, format_like, is_int, negations,
-                   UNIT_WORDS, counted_in, parse_numbers, quoted_strings, split_camel, stem, without_numbers)
+from .text import (CODE_SUFFIX, Lexicon, Num, close, comparisons, contains_phrase, fold, format_like, is_int,
+                   negations, UNIT_WORDS, counted_in, parse_numbers, quoted_strings, split_camel, stem,
+                   without_numbers)
 
 CONFIDENCE = {"low": 1, "medium": 2, "high": 3}
 
@@ -393,7 +394,7 @@ def _named_for(ch: Change, old: Num, raw: str, code: str) -> bool:
     """``MIN_PASSWORD_LENGTH == 8`` for "passwords of at least 8 characters": a small number is no
     longer just any 8 when it is set to, or compared with, a name that uses the criterion's words.
     ``order_id=3`` uses "order" too, but an id is not a number of days."""
-    value = re.escape(raw) + r"(?![\w.])"
+    value = re.escape(raw) + CODE_SUFFIX + r"(?![\w.])"
     name = r"(?<![\w.])([A-Za-z_][\w.]*)"
     patterns = (name + r"[\"']?\s*(?:[=:]|[=!]==?|[<>]=?)\s*" + value,  # NAME = 8, name: 8, len(name) >= 8
                 name + r"\)\s*(?:[=!]==?|[<>]=?)\s*" + value,
@@ -422,8 +423,9 @@ def _bound_elsewhere(ch: Change, old: Num, raw: str, code: str) -> bool:
     """
     dim = (old.kind if old.kind in ("%", "time", "size")
            else "money" if any(factor == 100 for _, factor in old.alts) else "")
-    names = [m.group(1) for m in re.finditer(_BOUND_NAME + re.escape(raw) + r"(?![\w.])", code)]
-    if not names or len(names) < len(re.findall(r"(?<![\w.])" + re.escape(raw) + r"(?![\w.])", code)):
+    value = re.escape(raw) + CODE_SUFFIX + r"(?![\w.])"
+    names = [m.group(1) for m in re.finditer(_BOUND_NAME + value, code)]
+    if not names or len(names) < len(re.findall(r"(?<![\w.])" + value, code)):
         return False
     criterion = ch.context | set(ch.removed_words) | set(ch.added_words)
     unlike = OTHER_QUANTITIES if dim == "time" else OTHER_QUANTITIES | TIME_NAMES if dim else TIME_NAMES

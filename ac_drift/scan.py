@@ -42,7 +42,8 @@ _FEATURE_STRONG = re.compile(r"^\s*(?:Then|And|But)\b|^\s*\|")
 _ROW_RE = re.compile(r"^\s*[\[{(](?P<inner>.*)[\]})]\s*,?\s*$")
 _ROW_KEY = re.compile(r"(?<![\w.])[A-Za-z_]\w*\s*[:=](?![:=])")
 _ROW_WORDS = re.compile(r"(?<![\w.])(?:true|false|True|False|null|nil|None|undefined)(?![\w.])")
-_ROW_NUM = re.compile(r"(?<![\w.])-?\d[\d_]*(?:\.\d+)?(?:[eE][+-]?\d+)?[a-zA-Z]{0,2}(?![\w.])")
+_ROW_NUM = re.compile(r"(?<![\w.])-?\d[\d_]*(?:\.\d+)?(?:[eE][+-]?\d+)?"
+                      r"(?:_?[iuf](?:8|16|32|64|128|size)|[a-zA-Z]{0,2})(?![\w.])")
 
 
 def _is_data_row(text: str, comment: str) -> bool:

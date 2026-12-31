@@ -60,6 +60,21 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(self.texts("- US 100 dollar orders ship free\n- REQ 3.1 Works\n- US 7: Pays"),
                          [(None, "US 100 dollar orders ship free"), ("REQ 3.1", "Works"), ("US 7", "Pays")])
 
+    def test_a_leading_rule_is_not_front_matter(self):
+        self.assertEqual(self.texts("---\n- AC1: Ship free from 5\n- AC2: Guests pay\n"),
+                         [("AC1", "Ship free from 5"), ("AC2", "Guests pay")])
+        self.assertEqual(self.texts("---\n\n- Ship free\n\n---\n\n- Guests pay\n"),
+                         [(None, "Ship free"), (None, "Guests pay")])
+        self.assertEqual(self.texts("---\nAC1: Ship free from 5\n---\n"), [("AC1", "Ship free from 5")])
+
+    def test_front_matter_is_skipped(self):
+        doc = "---\ntitle: Shipping\ntags:\n- checkout\nnotes: |\n  from 9\n---\n- Ship free from 5\n"
+        self.assertEqual(self.texts(doc), [(None, "Ship free from 5")])
+
+    def test_bold_ids_on_consecutive_lines(self):
+        self.assertEqual(self.texts("**AC1:** Ship free from 5\n**AC2:** Guests pay\n"),
+                         [("AC1", "Ship free from 5"), ("AC2", "Guests pay")])
+
 
 class PairTests(unittest.TestCase):
     def test_pairs_by_id_text_and_similarity(self):

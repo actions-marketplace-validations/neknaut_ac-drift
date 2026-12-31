@@ -133,6 +133,20 @@ class ScenarioTests(unittest.TestCase):
         )
         self.assertEqual([f.test for f in res.changes[0].findings], ["free shipping"])
 
+    def test_rust_typed_literals_are_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "tests"))
+            with open(os.path.join(tmp, "tests", "fee.rs"), "w", encoding="utf-8") as fh:
+                fh.write("#[test]\nfn free_shipping_orders() {\n    assert_eq!(shipping_fee(50u32), 0);\n}\n"
+                         "#[test]\nfn free_shipping_rows() {\n    for (total, fee) in [\n        (49u32, 5u32),\n"
+                         "    ] {\n        check(total, fee);\n    }\n}\n"
+                         "#[test]\nfn rider_age() {\n    ship(Order { free: true, age: 50u32 });\n}\n")
+            res = analyze("- Orders from $50 get free shipping.", "- Orders from $35 get free shipping.", tmp)
+        self.assertEqual(summary(res), {
+            ("line 1", "free_shipping_orders"): ("high", ["50 → 35"]),
+            ("line 1", "free_shipping_rows"): ("medium", ["49 → 34"]),
+        })
+
 
 class ContextTests(unittest.TestCase):
     def test_matching_number_without_shared_words_stays_low(self):
