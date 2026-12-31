@@ -210,7 +210,7 @@ class Lexicon:
         for pattern, one in _TWO_WORDS:
             folded = pattern.sub(one, folded)
         out: Set[str] = set()
-        for word in _WORD_RE.findall(folded):
+        for word in set(_WORD_RE.findall(folded)):  # a test repeats most of its words
             if len(word) < 2 or word in STOPWORDS:
                 continue
             word = stem(word)
@@ -244,6 +244,7 @@ _TIME_STEPS = (60, 3600, 86400)  # code may count a longer time in minutes, hour
 # Sizes in bytes. Code writes 5 MB as 5 * 1024 * 1024, 5_242_880 or 5_000_000.
 _SIZE = {"byte": 1, "kb": 1024, "kib": 1024, "mb": 1024 ** 2, "mib": 1024 ** 2,
          "gb": 1024 ** 3, "gib": 1024 ** 3, "tb": 1024 ** 4, "tib": 1024 ** 4}
+_DIGIT_RE = re.compile(r"\d")
 _CLOCK_RE = re.compile(r"(?<![\w.,:])(?P<h>1[0-2]|0?[1-9])(?::(?P<m>[0-5]\d))?\s?(?P<ap>am|pm|a\.m\.|p\.m\.)(?![\w])")
 # 23:50 or 18:00:00 is a time of day, not the numbers 23 and 50 ("T" before it in an ISO timestamp).
 _CLOCK_24_RE = re.compile(r"(?<![\d.,:])(?P<h>[01]?\d|2[0-3]):(?P<m>[0-5]\d)(?::[0-5]\d(?:\.\d+)?)?(?![\d:]|\.\d)")
@@ -431,6 +432,8 @@ def counted_in(num: "Num", factor: float) -> Tuple[str, ...]:
 
 def _clock_numbers(folded: str) -> Iterator[Tuple[int, int, Num]]:
     """6 pm is 18:00: code writes it as time(18, 0), "18:00" or 18 * 60 minutes."""
+    if not _DIGIT_RE.search(folded):
+        return
     found = [(m, int(m.group("h")) % 12 + (12 if m.group("ap").startswith("p") else 0)) for m in _CLOCK_RE.finditer(folded)]
     found += [(m, int(m.group("h"))) for m in _CLOCK_24_RE.finditer(folded)]
     for m, hour in found:
@@ -477,6 +480,8 @@ def _word_numbers(folded: str, text: str) -> Iterator[Tuple[int, int, Num]]:
 
 
 def _digit_numbers(folded: str, text: str = "") -> Iterator[Tuple[int, int, Num]]:
+    if not _DIGIT_RE.search(folded):
+        return
     for m in _NUM_RE.finditer(folded):
         n, sep, dec = m.group("n"), m.group("sep"), m.group("dec")
         if dec:
@@ -656,8 +661,12 @@ def code_literals(line: str, comment: str) -> Tuple[List[Tuple[str, float]], Lis
         strings.append(text[1:-1])
         return '""'
 
-    rest = _CODE_OR_COMMENT.get(comment, CODE_STR_RE).sub(keep, line)
+    rest = line
+    if '"' in line or "'" in line or "`" in line or "#" in line or "/" in line:  # else nothing to take out
+        rest = _CODE_OR_COMMENT.get(comment, CODE_STR_RE).sub(keep, line)
     nums: List[Tuple[str, float]] = []
+    if not _DIGIT_RE.search(rest):
+        return nums, strings
     for m in _CODE_PRODUCT_RE.finditer(rest):  # 30 * 60, 5 * 1024 * 1024
         try:
             value = math.prod(float(p.replace("_", "")) for p in m.group(0).split("*"))
