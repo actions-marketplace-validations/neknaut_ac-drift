@@ -17,7 +17,7 @@ import sys
 import urllib.parse
 from typing import List, Optional, Sequence, Tuple
 
-from .analyze import CONFIDENCE, Change, Finding, Result, analyze_history
+from .analyze import CONFIDENCE, Change, Finding, Result, analyze_history, best_by_test
 from .cli import InputError, _git, _read, git_show
 from .github import GitHubError, earlier_texts, find_section, issue_revisions, select_sections, upsert_comment
 from .report import Locate, _place, fit, render_markdown
@@ -276,10 +276,11 @@ def main() -> int:
     _append("GITHUB_STEP_SUMMARY", fit(report, SUMMARY_LIMIT) + "\n")
 
     findings = [f for _, res in results for f in res.findings()]
-    counts = {level: sum(1 for f in findings if f.confidence == level) for level in ("high", "medium", "low")}
+    levels = list(best_by_test(findings).values())  # outputs count tests, as the report's summary does
+    counts = {level: levels.count(level) for level in ("high", "medium", "low")}
     untested = sum(len(c.untested) for _, res in results for c in res.changes)
     _append("GITHUB_OUTPUT", "".join(f"{k}={v}\n" for k, v in
-                                     {"findings": len(findings), **counts, "untested": untested}.items()))
+                                     {"findings": len(levels), **counts, "untested": untested}.items()))
 
     wants_comment = comment == "true" or (comment == "auto" and mode == "issue")
     number = _thread_number(event)

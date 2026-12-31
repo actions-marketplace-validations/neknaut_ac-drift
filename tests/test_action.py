@@ -254,6 +254,14 @@ class ActionTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("::warning::ac-drift: input `ac-files`", self.stdout)
 
+    def test_outputs_count_tests_not_findings(self):
+        self.write("repo/tests/test_a.py",
+                   "def test_free_shipping_coupon():\n    assert shipping_fee(50, coupon='OLD') == 0\n")
+        old = self.write("old.md", '- Orders from $50 get free shipping.\n- The coupon "OLD" waives the shipping fee.\n')
+        new = self.write("new.md", '- Orders from $35 get free shipping.\n- The coupon "NEW" waives the shipping fee.\n')
+        _, out = self.run_action(old=old, new=new, repo=os.path.join(self.tmp.name, "repo"))
+        self.assertEqual((out["findings"], out["high"]), ("1", "1"))
+
 
 class LinkTests(unittest.TestCase):
     def setUp(self):

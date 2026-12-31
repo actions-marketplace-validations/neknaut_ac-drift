@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
-from .criteria import Criterion, is_unchanged, pair_criteria, parse_criteria
+from .criteria import Criterion, _norm_id, is_unchanged, pair_criteria, parse_criteria
 from .scan import Unit, collect_units
 from .text import (CODE_SUFFIX, Lexicon, Num, close, comparisons, contains_phrase, fold, format_like, is_int,
                    negations, UNIT_WORDS, counted_in, parse_numbers, quoted_strings, split_camel, stem,
@@ -90,8 +90,16 @@ class Change:
 
     @property
     def label(self) -> str:
+        """The criterion's ID in the current version, so that renumbering does not repeat a label."""
         crit = self.new or self.old
-        return (self.old and self.old.id) or (self.new and self.new.id) or (crit.label if crit else "?")
+        return (self.new and self.new.id) or (self.old and self.old.id) or (crit.label if crit else "?")
+
+    @property
+    def was(self) -> Optional[str]:
+        """The ID it had before, if it was renumbered."""
+        if self.old and self.new and self.old.id and self.new.id and _norm_id(self.old.id) != _norm_id(self.new.id):
+            return self.old.id
+        return None
 
 
 @dataclass
@@ -107,6 +115,16 @@ class Result:
 
     def count(self, level: str) -> int:
         return sum(1 for f in self.findings() if f.confidence == level)
+
+
+def best_by_test(findings: Iterable[Finding]) -> Dict[Tuple[str, str, int], str]:
+    """The highest confidence of each flagged test: one flagged for two criteria is one test to review."""
+    best: Dict[Tuple[str, str, int], str] = {}
+    for f in findings:
+        key = (f.path, f.test, f.line)
+        if key not in best or CONFIDENCE[f.confidence] > CONFIDENCE[best[key]]:
+            best[key] = f.confidence
+    return best
 
 
 def _unique(nums: List[Num]) -> List[Num]:
