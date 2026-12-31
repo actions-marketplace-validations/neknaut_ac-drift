@@ -227,11 +227,12 @@ flagged test is marked on its line in the pull request's changed files. Outputs 
 `high` and `untested` can drive later steps. If your tests are not found by name, add
 `include: checks/**/*.py`; see [all inputs](docs/github-action.md#inputs).
 
-## Claude Code skill
+## With AI coding agents
 
-The scanner matches text, so it can be wrong. The bundled skill has an agent run it, open
-every flagged test, decide whether it is really stale, and propose the fix; it also looks
-for what text matching cannot see, such as values computed from constants and fixtures.
+Agents write new tests for a new rule and leave the old ones green. ac-drift can put the
+stale tests in front of the agent as soon as the spec changes.
+
+**Claude Code**
 
 ```text
 /plugin marketplace add neknaut/ac-drift
@@ -239,8 +240,14 @@ for what text matching cannot see, such as values computed from constants and fi
 ```
 
 The plugin brings the scanner with it, so there is nothing else to install (Python 3.10+).
-Or copy [`skills/ac-drift`](skills/ac-drift) into `.claude/skills/` and install the scanner
-as above.
+It has a hook, which reports stale tests right after Claude edits a spec, and a skill, which
+has Claude run the scanner, open every flagged test, decide whether it is really stale and
+propose the fix, also where text matching cannot see, such as values computed from
+constants. To use only the skill, copy [`skills/ac-drift`](skills/ac-drift) into
+`.claude/skills/` and install the scanner as above.
+
+**[Spec Kit](integrations/spec-kit/README.md)**, **Codex, Cursor, Copilot** (an `AGENTS.md`
+snippet) and **pre-commit**: see [Using ac-drift with AI coding agents](docs/agents.md).
 
 ## Documentation
 
@@ -248,6 +255,7 @@ as above.
 - [How it works](docs/how-it-works.md), including how confidence is scored
 - [Command line reference](docs/cli.md)
 - [GitHub Action reference](docs/github-action.md)
+- [AI coding agents, Spec Kit and pre-commit](docs/agents.md)
 
 ## Limits
 

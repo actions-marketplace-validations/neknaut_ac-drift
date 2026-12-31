@@ -72,6 +72,14 @@ before renumbering, or null), `status`, `earlier`, `old`, `new`, `removed`, `add
 `path`, `test`, `line`, `end`, `score`, `confidence`, `context` (shared words) and `hits`
 (`line`, `kind`, `code`, `matches`, `suggest`).
 
+## Hooks
+
+`ac-drift --hook claude-code` reads a Claude Code `PostToolUse` event from standard input
+and, when the edited spec file has stale tests, answers with a note for the agent. It always
+exits 0. `ac-drift --hook pre-commit FILE...` checks each file against its last commit and
+exits 1 on a finding at `--fail-on` (default `high`) or above. Both are set up for you by the
+[plugin and pre-commit configurations](agents.md).
+
 ## Exit codes
 
 | Code | |
