@@ -19,8 +19,9 @@ from .text import fold
 
 COMMENT_MARKER = "<!-- ac-drift -->"
 
-_REF_RE = re.compile(
-    r"^(?:https?://[^/]+/)?(?P<owner>[\w.-]+)/(?P<repo>[\w.-]+)(?:#|/issues/|/pull/)(?P<number>\d+)/?$"
+_REF_RE = re.compile(  # a URL may carry what the browser adds: /files, ?query, #issuecomment-1
+    r"^(?:https?://[^/]+/)?(?P<owner>[\w.-]+)/(?P<repo>[\w.-]+)(?:#|/issues/|/pull/)(?P<number>\d+)"
+    r"(?:/(?:files|commits|checks|changes))?/?(?:[?#]\S*)?$"
 )
 
 
@@ -285,7 +286,8 @@ def select_sections(olds: List[str], new: str, wanted: Optional[str] = None) -> 
     """``select_section`` for several versions of one document, never section against whole.
 
     When only some versions have the heading, all are compared whole, unless the heading was
-    asked for by name: then a version without it counts as empty.
+    asked for by name: then a version without it counts as empty. So does a version with no
+    text at all, such as a file that did not exist yet.
     """
     old_parts = [find_section(t, wanted) for t in olds]
     new_part = find_section(new, wanted)
@@ -294,6 +296,6 @@ def select_sections(olds: List[str], new: str, wanted: Optional[str] = None) -> 
         if all(p is None for p in parts):
             raise ValueError(f"no heading named {wanted!r}")
         return [p or "" for p in old_parts], new_part or ""
-    if any(p is None for p in parts):
+    if all(p is None for p in parts) or any(p is None and t.strip() for p, t in zip(parts, [*olds, new])):
         return list(olds), new
     return [p or "" for p in old_parts], new_part or ""

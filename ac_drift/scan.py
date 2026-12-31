@@ -106,7 +106,10 @@ def is_test_file(rel: str) -> bool:
     return any(part in TEST_DIRS for part in rel.split("/")[:-1])
 
 
-def iter_test_files(root: str, include: Sequence[str] = (), exclude: Sequence[str] = ()) -> Iterator[Tuple[str, str]]:
+def iter_test_files(root: str, include: Sequence[str] = (), exclude: Sequence[str] = (),
+                    also: Sequence[str] = ()) -> Iterator[Tuple[str, str]]:
+    """(path, path relative to ``root``) of each file to read as tests. ``include`` replaces the
+    built-in detection; ``also`` adds files to it."""
     if os.path.isfile(root):
         yield root, os.path.basename(root)
         return
@@ -118,7 +121,7 @@ def iter_test_files(root: str, include: Sequence[str] = (), exclude: Sequence[st
             if any(fnmatch.fnmatch(rel, p) for p in exclude):
                 continue
             wanted = any(fnmatch.fnmatch(rel, p) for p in include) if include else is_test_file(rel)
-            if not wanted:
+            if not (wanted or any(fnmatch.fnmatch(rel, p) for p in also)):
                 continue
             try:
                 if os.path.getsize(path) > (DATA_MAX_BYTES if os.path.splitext(fn)[1] in DATA_EXTS else MAX_BYTES):
@@ -129,7 +132,8 @@ def iter_test_files(root: str, include: Sequence[str] = (), exclude: Sequence[st
         for fn in sorted(filenames):  # Rust keeps unit tests next to the code, in #[cfg(test)] modules
             rel = os.path.relpath(os.path.join(dirpath, fn), root).replace(os.sep, "/")
             if fn.endswith(".rs") and not include and not is_test_file(rel) and \
-                    not any(fnmatch.fnmatch(rel, p) for p in exclude) and _has_rust_tests(os.path.join(dirpath, fn)):
+                    not any(fnmatch.fnmatch(rel, p) for p in [*exclude, *also]) and \
+                    _has_rust_tests(os.path.join(dirpath, fn)):
                 yield os.path.join(dirpath, fn), rel
 
 
@@ -950,9 +954,10 @@ def _data_file(path: str, lines: List[str], lex: Lexicon, ignored: Set[int]) -> 
     return _File(path, [unit], lines, "data", [], [], None)
 
 
-def collect_units(root: str, lex: Lexicon, include: Sequence[str] = (), exclude: Sequence[str] = ()) -> Tuple[List[Unit], int]:
+def collect_units(root: str, lex: Lexicon, include: Sequence[str] = (), exclude: Sequence[str] = (),
+                  also: Sequence[str] = ()) -> Tuple[List[Unit], int]:
     files: List[_File] = []
-    for path, rel in iter_test_files(root, include, exclude):
+    for path, rel in iter_test_files(root, include, exclude, also):
         try:
             with open(path, encoding="utf-8", errors="replace") as fh:
                 text = fh.read()

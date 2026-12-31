@@ -15,6 +15,12 @@ class RefTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_issue_ref("shop#42")
 
+    def test_urls_copied_from_the_browser(self):
+        for url, number in (("https://github.com/acme/shop/issues/42#issuecomment-99", 42),
+                            ("https://github.com/acme/shop/issues/42?notification_referrer_id=x", 42),
+                            ("https://github.com/acme/shop/pull/7/files", 7)):
+            self.assertEqual(parse_issue_ref(url), ("acme", "shop", number), url)
+
 
 def graphql_reply(body, edits, created="2026-01-01T00:00:00Z"):
     """Edits are (editedAt, body) oldest first; GitHub returns them newest first."""
@@ -118,6 +124,11 @@ class SectionTests(unittest.TestCase):
         self.assertEqual(select_sections(["- a"], "## Rules\n- a", "Rules"), ([""], "- a"))
         with self.assertRaises(ValueError):
             select_sections(["- a"], "- b", "Rules")
+
+    def test_a_version_with_no_text_has_an_empty_section(self):
+        story = "## Acceptance criteria\n- a\n## Notes\n- b\n"
+        self.assertEqual(select_sections([""], story), ([""], "- a"))
+        self.assertEqual(select_sections([story], ""), (["- a"], ""))
 
 
 class UrlTests(unittest.TestCase):

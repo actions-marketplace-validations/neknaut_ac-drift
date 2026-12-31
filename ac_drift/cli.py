@@ -106,8 +106,8 @@ def _fetch_missing(ref: str, folder: str) -> bool:
     return _git(args, folder).returncode == 0
 
 
-def git_show(ref: str, path: str) -> str:
-    """File contents at ``ref``; empty if the file did not exist there yet."""
+def git_show(ref: str, path: str) -> Optional[str]:
+    """File contents at ``ref``; None if the file was not there."""
     abspath = os.path.abspath(path)
     folder = os.path.dirname(abspath)
     # Ask git where the folder sits in the repo instead of comparing paths ourselves:
@@ -127,7 +127,7 @@ def git_show(ref: str, path: str) -> str:
     if shown.returncode != 0:
         err = shown.stderr.decode(errors="replace").strip()
         if "does not exist" in err or "exists on disk, but not in" in err:
-            return ""
+            return None
         raise InputError(f"git show {ref}:{rel} failed: {err}")
     return _decode(shown.stdout, f"{ref}:{rel}")
 
@@ -200,8 +200,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             glossary = json.loads(_read(args.glossary))
         except (InputError, ValueError) as exc:
             parser.exit(2, f"ac-drift: --glossary: {exc}\n")
-        if not isinstance(glossary, dict):
-            parser.error("--glossary must be a JSON object")
+        if not isinstance(glossary, dict) or not all(isinstance(v, str) for v in glossary.values()):
+            parser.error('--glossary must be a JSON object of words, such as {"basket": "cart"}')
     return _run(parser, args, old_texts, new_text, glossary)
 
 
@@ -220,8 +220,11 @@ def _load(parser: argparse.ArgumentParser, args: argparse.Namespace) -> Tuple[Li
         except (ValueError, GitHubError) as exc:
             parser.exit(2, f"ac-drift: {exc}\n")
     elif args.ac:
-        old_text = git_show(args.base, args.ac)
-        new_text = git_show(args.head, args.ac) if args.head else _read(args.ac)
+        old = git_show(args.base, args.ac)
+        new = git_show(args.head, args.ac) if args.head else _read(args.ac)
+        if old is None and new is None:  # a typo would otherwise read as "nothing changed"
+            raise InputError(f"{args.ac} is in neither {args.base} nor {args.head}")
+        old_text, new_text = old or "", new or ""
     elif args.old and args.new:
         old_text, new_text = _read(args.old), _read(args.new)
     else:

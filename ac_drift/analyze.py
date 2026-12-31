@@ -454,14 +454,14 @@ def _untested(ch: Change, values: Set[float], strings: List[Tuple[str, str]]) ->
 
 
 def analyze(old_text: str, new_text: str, root: str = ".", *, include: Sequence[str] = (),
-            exclude: Sequence[str] = (), glossary: Optional[Dict[str, str]] = None,
+            exclude: Sequence[str] = (), also: Sequence[str] = (), glossary: Optional[Dict[str, str]] = None,
             min_confidence: str = "medium") -> Result:
-    return analyze_history([old_text], new_text, root, include=include, exclude=exclude,
+    return analyze_history([old_text], new_text, root, include=include, exclude=exclude, also=also,
                            glossary=glossary, min_confidence=min_confidence)
 
 
 def analyze_history(old_texts: Sequence[str], new_text: str, root: str = ".", *, include: Sequence[str] = (),
-                    exclude: Sequence[str] = (), glossary: Optional[Dict[str, str]] = None,
+                    exclude: Sequence[str] = (), also: Sequence[str] = (), glossary: Optional[Dict[str, str]] = None,
                     min_confidence: str = "medium") -> Result:
     """Compare the current criteria with several earlier versions, newest first.
 
@@ -490,7 +490,7 @@ def analyze_history(old_texts: Sequence[str], new_text: str, root: str = ".", *,
     if not any(versions):
         return Result(changes=[], unchanged=unchanged, files=0, tests=0)
 
-    units, files = collect_units(root, lex, include, exclude)
+    units, files = collect_units(root, lex, include, exclude, also)
     pool_values: Set[float] = set()
     pool_strings: List[Tuple[str, str]] = []
     for u in units:
