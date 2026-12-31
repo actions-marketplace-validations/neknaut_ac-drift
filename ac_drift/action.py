@@ -21,7 +21,7 @@ from .analyze import CONFIDENCE, Change, Finding, Result, analyze_history, best_
 from .cli import InputError, _git, _read, git_show
 from .criteria import parse_criteria
 from .github import GitHubError, earlier_texts, find_section, issue_revisions, select_sections, upsert_comment
-from .report import Locate, _place, fit, render_markdown
+from .report import Locate, _place, fit, render_markdown, value_line
 
 COMMENT_LIMIT = 65_000  # GitHub rejects comments over 65,536 characters
 SUMMARY_LIMIT = 300_000  # and job summaries over 1 MiB (characters can take several bytes)
@@ -173,10 +173,10 @@ def annotations(results: Sequence[Tuple[str, Result]], repo: str) -> List[str]:
     for _, res in results:
         for ch in res.changes:
             for f in ch.findings:
-                hit = next((h for h in f.hits if h.kind in ("value", "boundary", "string", "name")), None)
-                line = hit.line if hit else f.line
+                line = value_line(f)
                 places.setdefault((f.path, line), []).append((f.score, f, ch))
-    ranked = sorted(places.items(), key=lambda item: (-max(s for s, _, _ in item[1]), item[0]))
+    ranked = sorted(places.items(), key=lambda item: (  # GitHub shows few: tied tests first
+        not any(f.tied for _, f, _ in item[1]), -max(s for s, _, _ in item[1]), item[0]))
     out: List[str] = []
     for (path, line), found in ranked[:ANNOTATION_LIMIT]:
         try:

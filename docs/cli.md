@@ -88,17 +88,21 @@ your code uses, as one string each:
 | `--format md` | Markdown, for PR comments and job summaries |
 | `--format json` | for scripts and agents |
 | `--color auto\|always\|never` | colour the text report: levels, old and new criteria, suggested values (default `auto`) |
-| `--min-confidence low\|medium\|high` | hide weaker findings (default `medium`; lowered to `--fail-on` if that is weaker). When a common value matches more than 20 tests, those that [nothing else ties to the criterion](how-it-works.md#3-scoring) count as low |
+| `--min-confidence low\|medium\|high` | hide weaker findings (default `medium`; lowered to `--fail-on` if that is weaker) |
 
 With `--color auto` the text report is coloured only when it goes straight to a terminal: not
 when it is piped or written to a file, not when `NO_COLOR` is set to anything, and not when
 `TERM=dumb`. `FORCE_COLOR` turns colour on anyway, for CI logs that show it. `--color always`
 and `--color never` override all of these. Markdown and JSON are never coloured.
 
+When more than 20 tests match one change, the text and Markdown reports show in full the ones
+that something besides the value links to the criterion, and list the rest as file and line
+([how they are told apart](how-it-works.md#3-scoring)).
+
 The JSON has a `summary` (counts) and a `criteria` list. Each criterion has `id`, `was` (the ID
-before renumbering, or null), `status`, `earlier`, `old`, `new`, `removed`, `added`, `meaning`, `untested`, `demoted` (tests
-hidden because a common value matched too many) and `findings`; each finding has
-`path`, `test`, `line`, `end`, `score`, `confidence`, `context` (shared words) and `hits`
+before renumbering, or null), `status`, `earlier`, `old`, `new`, `removed`, `added`, `meaning`, `untested` and `findings`; each finding has
+`path`, `test`, `line`, `end`, `score`, `confidence`, `tied` (false when only the value links it
+to a criterion that many tests match), `context` (shared words) and `hits`
 (`line`, `kind`, `code`, `matches`, `suggest`).
 
 ## Hooks

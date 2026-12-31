@@ -3,6 +3,7 @@ import tempfile
 import unittest
 
 from ac_drift import analyze, analyze_history
+from ac_drift.report import fit, render_json, render_markdown, render_text
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEMO = os.path.join(ROOT, "examples", "shipping")
@@ -68,35 +69,46 @@ class FloodTests(unittest.TestCase):
                 fh.write("\n\n".join([self.UNRELATED.format(i) for i in range(unrelated)] + [extra]))
             return analyze_history([self.OLD, *earlier], self.NEW, tmp, **kw)
 
-    def names(self, result):
-        return [f.test for c in result.changes for f in c.findings]
+    def names(self, result, tied=None):
+        return [f.test for c in result.changes for f in c.findings if tied is None or f.tied is tied]
 
-    def test_a_flood_keeps_only_tests_tied_to_the_rule(self):
+    def test_a_flood_puts_tied_tests_first_and_hides_none(self):
         result = self.run_with(40, self.STALE)
-        self.assertEqual(self.names(result), ["test_bare_call"])
-        self.assertEqual(result.changes[0].demoted, 40)
-        self.assertEqual(len(self.names(self.run_with(40, self.STALE, min_confidence="low"))), 41)
+        self.assertEqual((len(self.names(result)), self.names(result, tied=True)), (41, ["test_bare_call"]))
+        self.assertEqual(self.names(result)[0], "test_bare_call")
+        self.assertEqual(result.count("low"), 0)  # not tied is not the same as weak
 
-    def test_an_older_version_does_not_bring_the_flood_back(self):
-        result = self.run_with(40, self.STALE, earlier=["- The command exits with code 0."])
-        self.assertEqual(self.names(result), ["test_bare_call"])
+    def test_the_rest_of_a_flood_is_listed_briefly(self):
+        result = self.run_with(40, self.STALE)
+        text, markdown = render_text(result), render_markdown(result)
+        head = "40 more tests use these values, with nothing else tying them to this rule"
+        for report in (text, markdown):
+            self.assertIn(head, report)
+            self.assertEqual(report.count("assert result.exit_code == 0"), 1)  # only the tied one in full
+        self.assertIn("test_cli.py:3, 8, 13,", text)  # the lines with the value
+        self.assertIn(f"<summary>{head}</summary>", markdown)
+        self.assertEqual(render_json(result).count('"tied": false'), 40)
+        cut = fit(markdown, len(markdown) - 200)
+        self.assertEqual((cut.count("<details>"), cut.count("</details>")), (1, 1))
+        self.assertIn("Report shortened", cut.split("</details>")[1])
 
-    def test_the_value_itself_ties_nothing(self):
-        old, new = '- A URL field assumes the "http" scheme.', '- A URL field assumes the "https" scheme.'
-        links = "\n\n".join(f'def test_link_{i}():\n    assert page().url == "http://example.com/{i}"\n'
-                            for i in range(30))
-        stale = 'def test_clean_adds_scheme():\n    assert clean("example.com") == "http://example.com"\n'
-        with tempfile.TemporaryDirectory() as tmp:
-            os.mkdir(os.path.join(tmp, "tests"))
-            with open(os.path.join(tmp, "tests", "test_urls.py"), "w", encoding="utf-8") as fh:
-                fh.write(links + "\n\n" + stale)
-            result = analyze(old, new, tmp)
-        self.assertEqual(self.names(result), ["test_clean_adds_scheme"])
-
-    def test_nothing_is_hidden_when_the_reports_are_few_or_none_is_tied(self):
-        self.assertEqual(len(self.names(self.run_with(5, self.STALE))), 6)
+    def test_nothing_is_marked_when_the_reports_are_few_or_none_is_tied(self):
+        self.assertEqual(len(self.names(self.run_with(5, self.STALE), tied=True)), 6)
         untied = self.run_with(40, "def test_nothing():\n    pass\n")
-        self.assertEqual((len(self.names(untied)), untied.changes[0].demoted), (40, 0))
+        self.assertEqual(len(self.names(untied, tied=True)), 40)
+
+    def test_an_older_version_does_not_report_the_same_tests_twice(self):
+        result = self.run_with(40, self.STALE, earlier=["- The command exits with code 0."])
+        self.assertEqual((len(result.changes), len(self.names(result))), (1, 41))
+
+    def test_the_value_and_the_words_that_name_it_tie_nothing(self):
+        old, new = "- The export endpoint returns status 200.", "- The export endpoint returns status 204."
+        pages = "".join(f'def test_page_{i}(client):\n    assert client.get("/export/{i}") == 200\n\n\n'
+                        for i in range(30))
+        health = 'def test_health(client):\n    assert client.get("/export").status == 200\n\n\n'
+        stale = 'def test_export_endpoint(client):\n    assert client.get("/export") == 200\n'
+        result = run_on({"tests/test_web.py": pages + health + stale}, old, new)
+        self.assertEqual((len(self.names(result)), self.names(result, tied=True)), (32, ["test_export_endpoint"]))
 
 
 class ScenarioTests(unittest.TestCase):

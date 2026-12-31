@@ -1,6 +1,6 @@
 {
   "name": "ac-drift",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Find tests that still assert acceptance criteria that have changed, then fix or confirm them.",
   "author": { "name": "neknaut" },
   "homepage": "https://github.com/neknaut/ac-drift",

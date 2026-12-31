@@ -60,7 +60,7 @@ tests still assert the old criteria, whoever or whatever wrote it:
 ```yaml
 repos:
   - repo: https://github.com/neknaut/ac-drift
-    rev: v0.7.0
+    rev: v0.7.1
     hooks:
       - id: ac-drift
 ```

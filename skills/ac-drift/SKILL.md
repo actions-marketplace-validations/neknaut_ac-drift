@@ -36,7 +36,9 @@ The scanner only matches literals and words; it does not understand the code.
 
 ## 3. Confirm every finding
 
-For each finding, open the test and decide:
+For each finding, open the test and decide. When one change matches very many tests, those
+with `"tied": false` share only the value with the criterion: judge the others first, then go
+through these by file and test name, because a stale test can be among them.
 
 - **Stale**: the test asserts the old behaviour. Propose the edit. Use the
   `suggest` field as a starting point, but check that it really is the expected value

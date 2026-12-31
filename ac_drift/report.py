@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Callable, List
+from typing import Callable, Dict, List, Tuple
 
 from .analyze import Change, Finding, Hit, Result, best_by_test
 
@@ -30,10 +30,21 @@ def _diff_summary(ch: Change) -> List[str]:
     return parts
 
 
-def _demoted(ch: Change) -> str:
-    tests = "test uses" if ch.demoted == 1 else "tests use"
-    return (f"{ch.demoted} more {tests} these values, with nothing else tying them to this rule "
-            "(--min-confidence low lists them)")
+def value_line(f: Finding) -> int:
+    """The line to look at: where the old value is written, or else where the test starts."""
+    return next((h.line for h in f.hits if h.kind in ("value", "boundary", "string", "name")), f.line)
+
+
+def _loose(ch: Change) -> Tuple[str, List[Tuple[str, List[int]]]]:
+    """What to say above the tests that are only listed, and their lines, file by file."""
+    lines: Dict[str, List[int]] = {}
+    for f in ch.findings:
+        if not f.tied:
+            lines.setdefault(f.path, []).append(value_line(f))
+    n = sum(map(len, lines.values()))
+    tests = "test uses" if n == 1 else "tests use"
+    head = f"{n} more {tests} these values, with nothing else tying them to this rule"
+    return (head if n else ""), [(path, sorted(lines[path])) for path in sorted(lines)]
 
 
 def headline(res: Result) -> str:
@@ -117,12 +128,16 @@ def render_text(res: Result, color: bool = False) -> str:
         if diff:
             out.append(f"  {paint('diff:', 'muted')} {paint('  '.join(diff), 'accent')}")
         for f in ch.findings:
+            if not f.tied:
+                continue
             level = f.confidence.upper()
             out.append(f"  {paint(level, f.confidence)}{' ' * (7 - len(level))} {f.path}:{f.line}  {f.test}")
             for hit in f.hits:
                 out += [f"          {x}" for x in _hit_text(hit, paint)]
-        if ch.demoted:
-            out.append(f"  {paint(_demoted(ch), 'muted')}")
+        head, files = _loose(ch)
+        if head:
+            out.append(f"  {paint(head + ':', 'muted')}")
+            out += [f"    {path}:{', '.join(map(str, lines))}" for path, lines in files]
         if ch.old and not ch.findings and res.files and (
                 ch.removed_numbers or ch.removed_strings or ch.removed_words or ch.meaning):
             out.append(f"  {paint('no test seems to assert the old wording', 'muted')}")
@@ -154,8 +169,12 @@ def fit(text: str, limit: int) -> str:
     if len(text) <= limit:
         return text
     note = "\n\n*Report shortened. The rest is in the job summary or the command-line output.*\n"
-    cut = text.rfind("\n", 0, limit - len(note))
-    return text[:cut if cut > 0 else limit - len(note)] + note
+    room = limit - len(note) - len("\n</details>")
+    cut = text.rfind("\n", 0, room)
+    kept = text[:cut if cut > 0 else room]
+    if kept.count("<details>") > kept.count("</details>"):
+        kept += "\n</details>"  # or the note would be folded away with the list
+    return kept + note
 
 
 Locate = Callable[[str, int], str]  # (path, line) -> how a place in a test file is shown
@@ -180,9 +199,9 @@ def render_markdown(res: Result, title: str = "ac-drift", locate: Locate = _plac
         diff = _diff_summary(ch)
         if diff:
             out += ["", "Changed: " + ", ".join(_code(d) for d in diff)]
-        if ch.findings:
+        if any(f.tied for f in ch.findings):
             out += ["", "| Confidence | Test | Evidence | Suggested |", "|---|---|---|---|"]
-            for f in ch.findings:
+            for f in (f for f in ch.findings if f.tied):
                 for i, hit in enumerate(f.hits):
                     first = i == 0
                     conf = f"**{f.confidence}**" if first else ""
@@ -193,8 +212,12 @@ def render_markdown(res: Result, title: str = "ac-drift", locate: Locate = _plac
                     else:
                         evidence = _code(hit.code) + {"boundary": " (boundary)", "meaning": " (same subject, the rule changed)"}.get(hit.kind, "")
                     out.append(f"| {conf} | {test} | {evidence} | {_code(hit.suggest) if hit.suggest else ''} |")
-        if ch.demoted:
-            out += ["", _demoted(ch)]
+        head, files = _loose(ch)
+        if head:
+            out += ["", "<details>", f"<summary>{head}</summary>", ""]
+            out += [f"- {locate(path, lines[0])}" + "".join(f", {line}" for line in lines[1:])
+                    for path, lines in files]
+            out += ["", "</details>"]
         if ch.untested:
             out += ["", "Untested: " + ", ".join(_code(u) for u in ch.untested)]
     return "\n".join(out) + "\n"
@@ -206,7 +229,7 @@ def render_markdown(res: Result, title: str = "ac-drift", locate: Locate = _plac
 def _finding(f: Finding) -> dict:
     return {
         "path": f.path, "test": f.test, "line": f.line, "end": f.end, "score": f.score,
-        "confidence": f.confidence, "context": f.context,
+        "confidence": f.confidence, "tied": f.tied, "context": f.context,
         "hits": [
             {"line": h.line, "kind": h.kind, "code": h.code, "matches": h.found, "suggest": h.suggest}
             for h in f.hits
@@ -231,7 +254,6 @@ def to_dict(res: Result) -> dict:
                 "meaning": ch.meaning_text or None,
                 "findings": [_finding(f) for f in ch.findings],
                 "untested": ch.untested,
-                "demoted": ch.demoted,
             }
             for ch in res.changes
         ],
