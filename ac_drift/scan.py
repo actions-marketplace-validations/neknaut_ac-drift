@@ -5,6 +5,7 @@ import fnmatch
 import os
 import re
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Dict, Iterator, List, Optional, Sequence, Set, Tuple
 
 from .text import CODE_STR_RE, Lexicon, Num, code_literals, fold, parse_numbers, quoted_strings, split_camel
@@ -50,6 +51,8 @@ _ROW_NUM = re.compile(r"(?<![\w.])-?\d[\d_]*(?:\.\d+)?(?:[eE][+-]?\d+)?"
 
 def _is_data_row(text: str, comment: str) -> bool:
     """A line that holds nothing but literals in brackets, as table-driven tests list their cases."""
+    if not text.lstrip().startswith(("[", "{", "(")):
+        return False
     code = CODE_STR_RE.sub('""', text)
     if comment and comment in code:
         code = code[:code.index(comment)]
@@ -540,6 +543,8 @@ _RB_LET = re.compile(r"^\s*let!?\(:(?P<name>\w+)\)\s*(?P<value>\{.*)$")
 
 
 def _definition(code: str) -> Optional["re.Match[str]"]:
+    if "=" not in code and "let" not in code:
+        return None  # neither pattern can match, and most lines end here
     if code.rstrip().endswith(","):
         return None  # a keyword argument in a longer call
     return _CONST_DEF.match(code) or _RB_LET.match(code)
@@ -736,6 +741,21 @@ class _File:
     fixtures: List[Constant] = field(default_factory=list)  # pytest fixtures with test data
     helpers: List[Constant] = field(default_factory=list)  # helper functions with test data
 
+    @cached_property
+    def text(self) -> str:
+        return "\n".join(self.code)
+
+    @cached_property
+    def tests(self) -> List[Tuple[Unit, int, str, Set[str]]]:
+        """Each test with its first body line, its code and the names it defines itself. Worked
+        out once: every constant of every file it may use is checked against it."""
+        out = []
+        for unit, body in zip(self.units, self.bodies):
+            code = self.code[unit.lines[0].no - 1:unit.end]
+            defined = {d.group("name") for d in map(_definition, code) if d}
+            out.append((unit, body, "\n".join(code), defined))
+        return out
+
     def params(self, body: int) -> str:
         """The parameters of the Python test whose ``def`` is on line index ``body``."""
         text = self.code[body].split("(", 1)[-1]
@@ -753,15 +773,13 @@ class _File:
         for const in constants:
             use = re.compile(r"(?:(?<![\w.])|(?<=self\.)|(?<=this\.)|(?<=\b" + re.escape(source or const.name) + r"\.))"
                              + re.escape(const.name) + r"(?!\w)(?!\s*(?:=(?!=)|:(?!:)))")
-            for unit, body in zip(self.units, self.bodies):
-                first = unit.lines[0].no - 1
-                code = self.code[first:unit.end]
-                defs = [_definition(c) for c in code]
-                if any(d and d.group("name") == const.name for d in defs):
-                    continue  # a local variable hides it
+            for unit, body, text, defined in self.tests:
+                if const.name not in text or const.name in defined:  # not used, or hidden by a local
+                    continue
                 requested = self.lang == "py" and bool(use.search(self.params(body)))
                 if requested != fixture:
                     continue  # a parameter hides a constant; a fixture is only given to tests that ask for it
+                code = self.code[unit.lines[0].no - 1:unit.end]
                 at = [ln for ln, c in zip(unit.lines, code) if use.search(c)]
                 if not at:
                     continue
@@ -860,7 +878,8 @@ def _link_files(files: List[_File]) -> None:
         parts = re.findall(r"\w+", stem)  # test-helpers.js and cart.fixtures.ts are named by every part
         users = naming.get(min(parts, key=lambda w: len(naming.get(w, []))), []) if parts else files
         if parts != [stem]:
-            users = [f for f in users if re.search(r"\b" + re.escape(stem) + r"\b", tops.get(id(f), ""))]
+            users = [f for f in users if stem in tops.get(id(f), "")
+                     and re.search(r"\b" + re.escape(stem) + r"\b", tops[id(f)])]
         used: Set[int] = set()
         for user in users:
             if user is helper:
@@ -869,8 +888,9 @@ def _link_files(files: List[_File]) -> None:
             own = {c.name for c in user.constants + user.helpers}
             wanted = [c for c in helper.constants if c.name not in own and c.name.isupper()]
             wanted += [c for c in helper.helpers if c.name not in own]
-            imported = [c for c in wanted if re.search(r"(?<!\w)" + re.escape(c.name) + r"(?!\w)", top)
-                        or any(f"{stem}.{c.name}" in line for line in user.code)]
+            imported = [c for c in wanted  # the plain substring test is cheap and rules most out
+                        if c.name in top and re.search(r"(?<!\w)" + re.escape(c.name) + r"(?!\w)", top)
+                        or f"{stem}.{c.name}" in user.text]
             used |= user.link(imported, stem)
         helper.drop(used)
 

@@ -63,6 +63,7 @@ class Finding:
     confidence: str
     hits: List[Hit]
     context: List[str]
+    tied: bool = True  # False: many tests use this value, and nothing else links this one to the rule
 
 
 @dataclass
@@ -80,6 +81,7 @@ class Change:
     added_words: List[str] = field(default_factory=list)
     context: Set[str] = field(default_factory=set)
     string_words: Set[str] = field(default_factory=set)  # words inside quoted values: "http", "dark mode"
+    label_words: Set[str] = field(default_factory=set)  # words that name a removed value: "status code"
     meaning: str = ""  # negation | comparison | condition: the rule changed without losing a value
     meaning_text: str = ""  # the same, for people
     rule: str = ""  # the one comparison both versions use ("at least"): a value passes or fails it
@@ -88,7 +90,6 @@ class Change:
     findings: List[Finding] = field(default_factory=list)
     untested: List[str] = field(default_factory=list)
     earlier: bool = False  # drift left over from an edit before the latest one
-    demoted: int = 0  # reports hidden because many tests use the same values and nothing else ties them
 
     @property
     def label(self) -> str:
@@ -201,9 +202,24 @@ def _diff(old: Optional[Criterion], new: Optional[Criterion], all_new_numbers: L
     ch.added_words = sorted(nkw - okw - units)
     ch.context = okw
     ch.string_words = in_strings
+    if old:
+        ch.label_words = _labels(old.text, [n.raw for n in ch.removed_numbers] + ch.removed_strings, lex)
     if old and new:
         _diff_meaning(ch, old.text, new.text)
     return ch
+
+
+def _labels(text: str, values: Sequence[str], lex: Lexicon) -> Set[str]:
+    """The words right next to a value say what kind of value it is ("status code 403",
+    "870,000 iterations"), so most tests that have the value have them too."""
+    out: Set[str] = set()
+    for value in values:
+        before, found, after = text.partition(value)
+        if found:
+            left = re.findall(r"[^\W\d_]+", before.lower())
+            near = left[-2 if left[-1:] == ["code"] else -1:] + re.findall(r"[^\W\d_]+", after.lower())[:1]
+            out |= lex.keywords(" ".join(near))
+    return out
 
 
 def _match(value: float, numbers: List[Num]) -> Optional[Tuple[int, float, float]]:
@@ -463,7 +479,7 @@ def _score(ch: Change, unit: Unit) -> Optional[Finding]:
     return _Scorer(ch, unit).finding()
 
 
-FLOOD = 20  # more reports than anyone reads for one change: keep those with another tie to the rule
+FLOOD = 20  # more reports than anyone reads in full for one change
 _IDENTIFIER = re.compile(r"\b(?:\w+_\w+|[A-Za-z]*[a-z][A-Z]\w*|[A-Z]{2,}[a-z]\w*)\b")
 
 
@@ -471,31 +487,29 @@ def _squash(text: str) -> str:
     return re.sub(r"[^a-z0-9]", "", text.lower())
 
 
-def _prune_flood(ch: Change, found: List[Tuple[Finding, Unit]], units: Sequence[Unit]) -> List[Finding]:
-    """A common value (exit code 0, "http") in a large suite matches hundreds of tests. Then only
-    those keep medium or above that something else ties to this rule: a word of it that few tests
-    use, an identifier it names (URLField, no_args_is_help) or two of its words in the test's name.
-    Returns those it lowered."""
-    shown = [(f, u) for f, u in found if f.score >= MEDIUM]
-    if len(shown) <= FLOOD:
-        return []
+def _mark_loose(ch: Change, found: List[Tuple[Finding, Unit]], units: Sequence[Unit]) -> None:
+    """A common value (exit code 0, "http") in a large suite matches hundreds of tests. The ones
+    that something else ties to this rule are then reported in full: a word of it that few tests
+    use (and that does not just name the value), an identifier it names (URLField,
+    no_args_is_help) or two of its words in the test's name. The rest are marked, to be listed
+    briefly. None is hidden: a stale test need not share more with the rule than the value."""
+    if sum(f.score >= MEDIUM for f, _ in found) <= FLOOD:
+        return
     common = max(FLOOD, len(units) // 20)
-    subject = ch.context - ch.string_words  # the value itself is what every one of these tests has
+    subject = ch.context - ch.string_words - ch.label_words
     rare = {w for w in subject if sum(w in u.tokens for u in units) <= common}
     text = " ".join(c.text for c in (ch.old, ch.new) if c)
     names = {s for s in map(_squash, _IDENTIFIER.findall(text)) if len(s) > 4}
-    loose = []
-    for f, unit in shown:
-        if rare & unit.tokens or len(subject & unit.name_tokens) >= 2:
-            continue
-        source = _squash(unit.name + " ".join(ln.text for ln in unit.lines))
-        if not any(n in source for n in names):
-            loose.append(f)
-    if len(loose) == len(shown):
-        return []  # nothing is tied any closer: hiding all of them would hide the real one too
-    for f in loose:
-        f.score, f.confidence = MEDIUM - 1, "low"
-    return loose
+    ties = []
+    for f, unit in found:
+        tie = bool(rare & unit.tokens) or len(subject & unit.name_tokens) >= 2
+        if not tie and names:
+            source = _squash(unit.name + " ".join(ln.text for ln in unit.lines))
+            tie = any(n in source for n in names)
+        ties.append(tie)
+    if any(tie and f.score >= MEDIUM for tie, (f, _) in zip(ties, found)):  # else nothing to put first
+        for tie, (f, _) in zip(ties, found):
+            f.tied = tie
 
 
 def _untested(ch: Change, values: Set[float], strings: List[Tuple[str, str]]) -> List[str]:
@@ -560,30 +574,25 @@ def analyze_history(old_texts: Sequence[str], new_text: str, root: str = ".", *,
     seen_hits: Set[Tuple[str, str, int, str, str]] = set()
     report: List[Change] = []
     for index, changes in enumerate(versions):
-        hidden: Set[Tuple[str, str, int, str, str]] = set()
         for ch in changes:
             if ch.old is not None:
                 scored = [(f, u) for f, u in ((_score(ch, u), u) for u in units if not u.ignored) if f]
-                lowered = _prune_flood(ch, scored, units)
-                if floor > CONFIDENCE["low"]:
-                    ch.demoted = len(lowered)
-                    hidden.update(*(_hit_keys(f) for f in lowered))  # an older version must not bring them back
+                _mark_loose(ch, scored, units)
                 found = [f for f, _ in scored if CONFIDENCE[f.confidence] >= floor]
-                found.sort(key=lambda f: (-f.score, f.path, f.line))
+                found.sort(key=lambda f: (not f.tied, -f.score, f.path, f.line))
                 ch.findings = found
             if ch.new is not None:
                 ch.untested = _untested(ch, pool_values, pool_strings)
             if index:
                 ch.earlier = True
                 ch.findings = [f for f in ch.findings if not _hit_keys(f) <= seen_hits]
-                ch.untested, ch.demoted = [], 0  # listed for the latest edit only; long histories get noisy
+                ch.untested = []  # listed for the latest edit only; long histories get noisy
                 if not ch.findings:
                     continue
             report.append(ch)
         for ch in changes:
             for f in ch.findings:
                 seen_hits |= _hit_keys(f)
-        seen_hits |= hidden
 
     tests = sum(1 for u in units if not u.name.startswith("("))
     ignored = sum(1 for u in units if u.ignored)

@@ -14,7 +14,7 @@ elif shutil.which("ac-drift"):  # the skill was copied without the package
 try:
     from ac_drift.cli import main
 except ImportError:
-    print("ac-drift is not installed: pip install git+https://github.com/neknaut/ac-drift", file=sys.stderr)
+    print("ac-drift is not installed: pip install ac-drift", file=sys.stderr)
     sys.exit(2)
 sys.exit(main())' "$0" "$@"
 done

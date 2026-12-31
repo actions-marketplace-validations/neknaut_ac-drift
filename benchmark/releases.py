@@ -36,7 +36,6 @@ class Case(NamedTuple):
     old: str
     new: str
     stale: List[Tuple[str, int]]  # (file under tests/, line) in the old release
-    held_out: bool = False  # written before the rule that lowers untied reports in a flood
 
 
 CASES = [
@@ -70,15 +69,30 @@ CASES = [
          "The PBKDF2 password hasher uses 150,000 iterations by default.",
          "The PBKDF2 password hasher uses 180,000 iterations by default.",
          [("auth_tests/test_hashers.py", 53), ("auth_tests/test_hashers.py", 285),
-          ("auth_tests/test_hashers.py", 291)], held_out=True),
+          ("auth_tests/test_hashers.py", 291)]),
     Case("Werkzeug 3.0: default password hash", "werkzeug", "2.3.8", "3.0.0",
          'generate_password_hash uses the "pbkdf2" method by default.',
          'generate_password_hash uses the "scrypt" method by default.',
-         [("test_security.py", 12)], held_out=True),
+         [("test_security.py", 12)]),
     Case("Django 5.0: logout needs POST", "django", "4.2.16", "5.0",
          "A GET request to LogoutView logs the user out and returns status 200.",
          "A GET request to LogoutView is refused with status 405.",
-         [("auth_tests/test_views.py", 1023), ("auth_tests/test_views.py", 1190)], held_out=True),
+         [("auth_tests/test_views.py", 1023), ("auth_tests/test_views.py", 1190)]),
+    Case("Werkzeug 0.15: routing redirect code", "werkzeug", "0.14.1", "0.15.0",
+         "A RequestRedirect from the URL map has status code 301.",
+         "A RequestRedirect from the URL map has status code 308.",
+         [("test_routing.py", 250)]),
+    Case("FastAPI 0.122: 401 without credentials", "fastapi", "0.121.3", "0.122.0",
+         "When a request has no credentials, the security scheme rejects it with status code 403.",
+         "When a request has no credentials, the security scheme rejects it with status code 401.",
+         [(f"test_security_{name}.py", line) for name, line in [
+             ("api_key_cookie", 32), ("api_key_cookie_description", 32), ("api_key_header", 34),
+             ("api_key_header_description", 34), ("api_key_query", 34), ("api_key_query_description", 34),
+             ("http_base", 24), ("http_base_description", 24), ("http_bearer", 24), ("http_bearer", 30),
+             ("http_bearer_description", 24), ("http_bearer_description", 30), ("http_digest", 24),
+             ("http_digest", 30), ("http_digest_description", 24), ("http_digest_description", 30),
+             ("oauth2", 57), ("openid_connect", 40), ("openid_connect_description", 42)]]
+         + [("test_top_level_security_scheme_in_openapi.py", 28)]),
 ]
 
 
@@ -108,21 +122,19 @@ def main() -> None:
     args = parser.parse_args()
     os.makedirs(args.cache, exist_ok=True)
 
-    totals = {False: [0, 0, 0], True: [0, 0, 0]}  # found, stale, other reports
+    totals = [0, 0, 0, 0, 0]  # found, stale, found in full, other in full, other listed briefly
     for case in CASES:
         root = tests_folder(args.cache, case.package, case.old_release)
         start = time.time()
         result = analyze(f"- {case.old}", f"- {case.new}", root, min_confidence=args.min_confidence)
-        reported = {(f.path, f.line) for f in result.findings()}
-        found = [t for t in case.stale if t in reported]
-        other = len(reported - set(case.stale))
-        for i, n in enumerate((len(found), len(case.stale), other)):
-            totals[case.held_out][i] += n
-        print(f"{case.name:40} {len(found)}/{len(case.stale)} stale tests found, {other:3} other reports"
-              f"  ({result.tests} tests, {time.time() - start:.0f} s){'  held out' if case.held_out else ''}")
-    for held_out, (found, stale, other) in totals.items():
-        label = "held out" if held_out else "used for tuning"
-        print(f"{label}: {found}/{stale} stale tests found, {other} other reports")
+        reported = {(f.path, f.line): f.tied for f in result.findings()}
+        stale = [reported[t] for t in case.stale if t in reported]
+        other = [tied for t, tied in reported.items() if t not in case.stale]
+        counts = (len(stale), len(case.stale), sum(stale), sum(other), len(other) - sum(other))
+        totals = [a + b for a, b in zip(totals, counts)]
+        print(f"{case.name:40} {counts[0]:2}/{counts[1]:<2} stale ({counts[2]:2} in full), other: {counts[3]:3} in full,"
+              f" {counts[4]:3} listed  ({result.tests} tests, {time.time() - start:.0f} s)")
+    print("total: {0}/{1} stale tests found ({2} in full), other reports: {3} in full, {4} listed".format(*totals))
 
 
 if __name__ == "__main__":

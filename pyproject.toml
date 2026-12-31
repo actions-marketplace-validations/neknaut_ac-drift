@@ -27,6 +27,7 @@ classifiers = [
 [project.urls]
 Homepage = "https://github.com/neknaut/ac-drift"
 Issues = "https://github.com/neknaut/ac-drift/issues"
+Changelog = "https://github.com/neknaut/ac-drift/blob/main/CHANGELOG.md"
 
 [project.scripts]
 ac-drift = "ac_drift.cli:main"

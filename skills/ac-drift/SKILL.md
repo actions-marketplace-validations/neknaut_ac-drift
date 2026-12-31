@@ -28,7 +28,7 @@ sh "${CLAUDE_SKILL_DIR}/scripts/ac-drift" --issue owner/repo#42 --repo . --forma
 
 The script runs the scanner that ships with the plugin (Python 3.10+, nothing to install).
 If the skill was copied on its own, it uses an installed `ac-drift` instead
-(`pip install git+https://github.com/neknaut/ac-drift`).
+(`pip install ac-drift`).
 
 The JSON lists each changed criterion with `findings` (test, file, line, matching
 evidence, suggested replacement) and `untested` (new values no test uses yet).
@@ -36,7 +36,9 @@ The scanner only matches literals and words; it does not understand the code.
 
 ## 3. Confirm every finding
 
-For each finding, open the test and decide:
+For each finding, open the test and decide. When one change matches very many tests, those
+with `"tied": false` share only the value with the criterion: judge the others first, then go
+through these by file and test name, because a stale test can be among them.
 
 - **Stale**: the test asserts the old behaviour. Propose the edit. Use the
   `suggest` field as a starting point, but check that it really is the expected value

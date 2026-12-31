@@ -31,10 +31,9 @@ Find those tests. This command reports; it does not change files.
    This compares with the last commit. If the change to the spec is already committed, add
    `--base <commit or branch from before the change>`, for example `--base origin/main`.
 
-   If `ac-drift` is not installed, run it with
-   `uvx --from git+https://github.com/neknaut/ac-drift@v0 ac-drift` in its place (same
-   arguments). If neither works, say that the check was skipped and how to install it
-   (`pip install git+https://github.com/neknaut/ac-drift`), and carry on.
+   If `ac-drift` is not installed, run it with `uvx ac-drift` in its place (same arguments).
+   If neither works, say that the check was skipped and how to install it
+   (`pip install ac-drift`), and carry on.
 
 3. A spec that is new has nothing to compare with: say so in one line and stop.
 

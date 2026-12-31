@@ -42,15 +42,14 @@ Add this to the project's `AGENTS.md`:
 ## Specs and tests
 
 After changing a spec, story or acceptance criteria, run
-`uvx --from git+https://github.com/neknaut/ac-drift@v0 ac-drift --ac <spec file> --repo .`
-before you finish (add `--base origin/main` if the change is already committed). It lists
-tests that still assert the old criteria. Update each one to the new rule, or say why it
-should stay (a comment with `ac-drift: ignore` keeps it quiet). Do not weaken a test or
-change the spec only to make them agree.
+`uvx ac-drift --ac <spec file> --repo .` before you finish (add `--base origin/main` if the
+change is already committed). It lists tests that still assert the old criteria. Update each
+one to the new rule, or say why it should stay (a comment with `ac-drift: ignore` keeps it
+quiet). Do not weaken a test or change the spec only to make them agree.
 ```
 
 `uvx` comes with [uv](https://docs.astral.sh/uv/). With ac-drift installed
-(`pipx install git+https://github.com/neknaut/ac-drift`), the command is just `ac-drift`.
+(`pipx install ac-drift`), the command is just `ac-drift`.
 
 ## pre-commit
 
@@ -60,7 +59,7 @@ tests still assert the old criteria, whoever or whatever wrote it:
 ```yaml
 repos:
   - repo: https://github.com/neknaut/ac-drift
-    rev: v0.7.0
+    rev: v0.7.1
     hooks:
       - id: ac-drift
 ```

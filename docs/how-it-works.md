@@ -120,11 +120,13 @@ Totals map to confidence: **high** 6+, **medium** 4–5, **low** 2–3. Then thr
 The default `--min-confidence medium` hides low findings.
 
 In a large suite a common value, such as exit code `0` or `"http"`, can match hundreds of
-tests. When one change would report more than 20 tests at **medium** or above, those that
-nothing else ties to it are lowered to **low**: a tie is a word of the criterion that few
-tests use (at most 5% of them, or 20), an identifier it names (`URLField`,
-`no_args_is_help`), or two of its words in the test's name. The words inside a quoted value
-do not count. The report says how many were lowered, and if no test is tied, none is.
+tests. When one change would report more than 20 tests at **medium** or above, the report
+splits them. A test that something else ties to the criterion is shown in full, first: a word
+of the criterion that few tests use (at most 5% of them, or 20), an identifier it names
+(`URLField`, `no_args_is_help`), or two of its words in the test's name. Words inside a quoted
+value, and the words that name a value ("status code 403"), tie nothing. The rest are listed
+as file and line (`"tied": false` in the JSON). None is hidden: a stale test need not share
+more with the rule than the value.
 
 ### Units and names
 
@@ -176,31 +178,33 @@ welcome.
 
 ### On real releases
 
-`python benchmark/releases.py` runs ac-drift on nine behaviour changes of Django, Werkzeug and
-Click, each between two releases from PyPI. The criteria are written from the release notes;
-the truth is the old tests that asserted the old behaviour and that the project changed or
-removed, picked by hand. Measured on 2026-12-31:
+`python benchmark/releases.py` runs ac-drift on eleven behaviour changes of Django, Werkzeug,
+Click and FastAPI, each between two releases from PyPI. The criteria are written from the
+release notes; the truth is the old tests that asserted the old behaviour and that the project
+changed or removed, picked by hand. Measured on 2026-12-31:
 
-| Change | Stale tests found | Other reports |
-|---|---|---|
-| Django 5.2: PBKDF2 iterations | 3 of 3 | 0 |
-| Django 3.0: `X_FRAME_OPTIONS` default | 2 of 2 | 7 |
-| Django 6.0: `URLField` default scheme | 3 of 3 | 29 |
-| Click 8.2: exit code of `no_args_is_help` | 1 of 1 | 2 |
-| Werkzeug 2.3: PBKDF2 iterations | 1 of 1 | 0 |
-| Werkzeug 2.1: relative `Location` header | 0 of 3 | 1 |
-| Django 3.0: PBKDF2 iterations (held out) | 3 of 3 | 0 |
-| Werkzeug 3.0: default password hash (held out) | 1 of 1 | 1 |
-| Django 5.0: logout needs POST (held out) | 0 of 2 | 452 |
+| Change | Stale tests found | Other reports in full | Listed briefly |
+|---|---|---|---|
+| Django 5.2: PBKDF2 iterations | 3 of 3 | 0 | 0 |
+| Django 3.0: `X_FRAME_OPTIONS` default | 2 of 2 | 7 | 0 |
+| Django 6.0: `URLField` default scheme | 3 of 3 | 12 | 186 |
+| Click 8.2: exit code of `no_args_is_help` | 1 of 1 | 1 | 37 |
+| Werkzeug 2.3: PBKDF2 iterations | 1 of 1 | 0 | 0 |
+| Werkzeug 2.1: relative `Location` header | 0 of 3 | 1 | 0 |
+| Django 3.0: PBKDF2 iterations | 3 of 3 | 0 | 0 |
+| Werkzeug 3.0: default password hash | 1 of 1 | 1 | 0 |
+| Django 5.0: logout needs POST | 0 of 2 | 108 | 447 |
+| Werkzeug 0.15: routing redirect code | 1 of 1 | 2 | 0 |
+| FastAPI 0.122: 401 without credentials | 20 of 20 (10 in the brief list) | 0 | 30 |
 
-The first six informed the rule for floods above; before it, the `URLField` change had 198
-other reports and the Click change 38. The last three were written before that rule. Other
-reports include tests that use the value on purpose (`method="pbkdf2"`,
-`override_settings(X_FRAME_OPTIONS="SAMEORIGIN")`).
+The rule for floods was designed with these at hand, so they show what it does on known
+cases, not what to expect on yours. Other reports include tests that use the value on purpose
+(`method="pbkdf2"`, `override_settings(X_FRAME_OPTIONS="SAMEORIGIN")`).
 
 What this says:
 
-- When the old value is written in the test and is not a common one, it is found.
+- Here every stale test that writes the old value is found. Some of them share nothing else
+  with the rule, so go through the brief list too.
 - A rule that changes only words ("absolute" to "relative") is not found: nothing literal
   is left to match.
 - A common value with common words, such as status `200` in a web app, gives little: the

@@ -4,6 +4,31 @@ All notable changes are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.7.1] - 2026-12-31
+
+### Added
+
+- A plugin icon, and the one host the plugin reaches (`api.github.com`, for criteria kept in
+  issues) declared in `plugin.json`.
+
+### Fixed
+
+- When more than 20 tests matched one change, 0.7.0 lowered those it could not tie to the
+  criterion to low confidence, which hid them. A stale test need not share more than the
+  value: for FastAPI's change from status 403 to 401 it hid 10 of the 20. Nothing is hidden
+  now. Tied tests are shown in full and first, the others are listed as file and line, and
+  they keep their confidence, so `--fail-on` counts them again.
+
+### Changed
+
+- The words that name a value ("status code 403", "870,000 iterations") no longer tie a test
+  to a criterion, so fewer tests are shown in full.
+- Each finding in the JSON has `tied`; `demoted` is gone.
+- ac-drift is on PyPI: `pip install ac-drift` or `uvx ac-drift`. The README's links and image
+  work there.
+- Reading a large test suite takes about a third of the time: Django's 16,000 tests went from
+  31 to 10 seconds in one measurement, with the same results.
+
 ## [0.7.0] - 2026-12-31
 
 ### Added
@@ -313,6 +338,7 @@ All notable changes are listed here. The format follows
 - CLI with git mode (`--ac`, `--base`), text, Markdown and JSON output, and `--fail-on` for CI.
 - GitHub Action, Claude Code skill and plugin manifest.
 
+[0.7.1]: https://github.com/neknaut/ac-drift/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/neknaut/ac-drift/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/neknaut/ac-drift/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/neknaut/ac-drift/compare/v0.4.2...v0.5.0
