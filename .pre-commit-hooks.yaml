@@ -1,0 +1,9 @@
+# For https://pre-commit.com: stops a commit that changes a spec while tests still assert the
+# old criteria. See docs/agents.md.
+- id: ac-drift
+  name: ac-drift (tests that assert changed acceptance criteria)
+  description: Compare each changed spec with its last committed version and list the stale tests.
+  entry: ac-drift --hook pre-commit
+  language: python
+  files: \.(md|markdown)$
+  require_serial: true
