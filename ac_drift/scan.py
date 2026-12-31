@@ -29,7 +29,7 @@ TEST_DIRS = {"test", "tests", "__tests__", "spec", "specs", "testing", "e2e"}
 # The whole name has to say "test": ab_testing.py and user_testimonials.ts are not tests.
 # "IT" is the Maven/Gradle suffix for integration tests (CheckoutIT); it must follow a
 # lower-case letter or digit so names like AUDIT or BENEFIT do not count.
-_TEST_STEM = re.compile(r"(?:test_.*|tests?|.*_tests?|.*_unittests?|.*_spec|.*\.(?:test|spec)(?:[._-].*)?"
+_TEST_STEM = re.compile(r"(?:test_.*|tests?|.*_tests?|.*_unittests?|.*_spec|.*\.(?:tests?|specs?)(?:[._-].*)?"
                         r"|.*(?:Test|Tests|Spec)|.*[a-z0-9]IT)$")
 MAX_BYTES = 2_000_000
 
@@ -502,7 +502,8 @@ def _line(no: int, text: str, strong: bool, lang: str) -> Line:
 
 def _unit(path: str, name: str, idxs: List[int], body: int, lines: List[str], lang: str, lex: Lexicon) -> Unit:
     built = [_line(i + 1, lines[i], i < body, lang) for i in idxs]
-    if lang == "brace" and any("CsvSource" in lines[i] for i in idxs if i < body):
+    header = " ".join(lines[i] for i in idxs if i < body)
+    if lang == "brace" and "CsvSource" in header and "delimiter" not in header:
         for ln in built[:body - idxs[0]]:  # in these annotations "49,5" is the row 49, 5, not 49.5
             ln.string_nums = [n for raw, _ in ln.strings for field in _CSV_FIELD.findall(raw)
                               for n in parse_numbers(field)]

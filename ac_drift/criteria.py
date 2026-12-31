@@ -39,7 +39,8 @@ _TABLE_RULE = re.compile(r"^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$")
 _CELL_SPLIT = re.compile(r"(?<!\\)\|")
 _NUMBERING = re.compile(r"^\s*(?:\d+[.)]\s*)+")
 _LINK = re.compile(r"\[([^\]]+)\]\([^)]*\)")
-_YAML_KEY = re.compile(r"^[A-Za-z_][\w.-]*:(?:\s|$)")
+# "title:", "tags:" or "date created: 2026". A line that only introduces a list, "Shipping rules:", is prose.
+_YAML_KEY = re.compile(r"^[^\W\d][\w.-]*(?::(?:\s|$)|(?: [\w.-]+){1,3}:\s+\S)")
 
 
 def _clean(text: str) -> str:
@@ -90,7 +91,9 @@ def _front_matter_end(lines: List[str]) -> int:
             return i if keyed else -1
         if not line.strip() or line[0] in " \t#":
             continue
-        if _YAML_KEY.match(line) and not _split_id(line)[0]:  # "AC1: ..." is a criterion
+        if _split_id(line.lstrip("- "))[0]:  # "AC1: ..." or "- AC1: ..." is a criterion
+            return -1
+        if _YAML_KEY.match(line):
             keyed = True
         elif not (keyed and line.startswith("-")):
             return -1

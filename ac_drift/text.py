@@ -639,7 +639,7 @@ _CODE_NUM_RE = re.compile(r"(?<![\w.$])(\d(?:[\d_]*\d)?(?:\.\d+)?(?:[eE][+-]?\d+
 _CODE_PRODUCT_RE = re.compile(r"(?<![\w.$*])\d[\d_]*(?:\.\d+)?(?:\s*\*\s*\d[\d_]*(?:\.\d+)?)+(?![\w.]|\s*[*/])")
 # Strings and comments, whichever starts first: "http://x" is a string, // don't is a comment.
 _CODE_OR_COMMENT = {
-    "//": re.compile(CODE_STR_RE.pattern + r"|//.*|/\*.*?(?:\*/|$)"),
+    "//": re.compile(CODE_STR_RE.pattern + r"|(?<!\\)(?://.*|/\*.*?(?:\*/|$))"),  # not in /a\/*/
     "#": re.compile(CODE_STR_RE.pattern + r"|#.*"),
 }
 
@@ -652,7 +652,7 @@ def code_literals(line: str, comment: str) -> Tuple[List[Tuple[str, float]], Lis
     def keep(m: "re.Match[str]") -> str:
         text = m.group(0)
         if text[0] not in "\"'`":
-            return " "  # a comment
+            return text if "@testWith" in text else " "  # a comment, or PHPUnit's test data in one
         strings.append(text[1:-1])
         return '""'
 

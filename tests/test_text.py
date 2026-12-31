@@ -168,6 +168,13 @@ class StringAndCodeTests(unittest.TestCase):
         self.assertEqual(nums, [("50", 50.0), ("500_000", 500000.0), ("49", 49.0), ("2.5", 2.5), ("7", 7.0),
                                 ("0", 0.0)])
 
+    def test_an_escaped_slash_does_not_start_a_comment(self):
+        for line in (r"path.replace(/\/*$/, '') === 50", r"url.match(/http:\/\//) && total === 50"):
+            self.assertEqual(code_literals(line, "//")[0], [("50", 50.0)], line)
+
+    def test_phpunit_test_data_in_a_doc_comment(self):
+        self.assertEqual(code_literals("/** @testWith [49, 5] */", "//")[0], [("49", 49.0), ("5", 5.0)])
+
 
 class LexiconTests(unittest.TestCase):
     def test_vietnamese_glossary(self):

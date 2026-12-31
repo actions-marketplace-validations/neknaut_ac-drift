@@ -47,6 +47,10 @@ class TestFileDetection(unittest.TestCase):
                "#[cfg(test)]\nmod tests {\n    #[test]\n    fn free_shipping() {\n        assert_eq!(super::fee(50), 0);\n    }\n}\n")
         self.assertEqual(spans("src/shipping.rs", src), [("free_shipping", 5, 8), ("(module level)", 3, 9)])
 
+    def test_dotted_test_and_spec_names(self):
+        for name in ("src/fee.tests.js", "src/fee.specs.ts", "src/fee.test-d.ts", "src/order.tests.integration.js"):
+            self.assertTrue(is_test_file(name), name)
+
     def test_test_has_to_be_a_whole_part_of_the_name(self):
         for path in ["src/ab_testing.py", "web/user_testimonials.tsx", "src/load_tester.go", "lib/cart.spectrum.ts",
                      "api.specification.ts", "penetration_testing.rb", "src/locale/cy.ts"]:

@@ -147,6 +147,15 @@ class ScenarioTests(unittest.TestCase):
             ("line 1", "free_shipping_rows"): ("medium", ["49 → 34"]),
         })
 
+    def test_junit_csv_rows_with_their_own_delimiter(self):
+        java = ('@ParameterizedTest\n@CsvSource(value = {"49,5;5", "50,0;0"}, delimiter = \';\')\n'
+                'void freeShippingOrders(String total, int fee) {\n    assertEquals(fee, shippingFee(total));\n}\n')
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "ShippingTest.java"), "w", encoding="utf-8") as fh:
+                fh.write(java)
+            res = analyze("- Orders from $50 get free shipping.", "- Orders from $35 get free shipping.", tmp)
+        self.assertEqual(summary(res), {("line 1", "freeShippingOrders"): ("high", ["50,0 → 35,0"])})
+
     def test_junit_csv_rows_without_spaces(self):
         java = ('@ParameterizedTest\n@CsvSource({\n    "49,5",\n    "50,0",\n})\n'
                 'void freeShippingOrders(int total, int fee) {\n    assertEquals(fee, shippingFee(total));\n}\n')

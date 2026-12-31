@@ -70,6 +70,9 @@ class ParseTests(unittest.TestCase):
     def test_front_matter_is_skipped(self):
         doc = "---\ntitle: Shipping\ntags:\n- checkout\nnotes: |\n  from 9\n---\n- Ship free from 5\n"
         self.assertEqual(self.texts(doc), [(None, "Ship free from 5")])
+        self.assertEqual(self.texts("---\ndate created: 2026-01-01\n---\n- Ship free\n"), [(None, "Ship free")])
+        # criteria between two rules are not front matter, whatever introduces them
+        self.assertEqual(self.texts("---\nRules:\n- AC1: Ship free\n---\n"), [("AC1", "Ship free")])
 
     def test_bold_ids_on_consecutive_lines(self):
         self.assertEqual(self.texts("**AC1:** Ship free from 5\n**AC2:** Guests pay\n"),
