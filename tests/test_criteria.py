@@ -78,6 +78,10 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(self.texts("**AC1:** Ship free from 5\n**AC2:** Guests pay\n"),
                          [("AC1", "Ship free from 5"), ("AC2", "Guests pay")])
 
+    def test_spec_kit_requirement_ids(self):
+        doc = "- **FR-001**: System MUST lock after 5 attempts\n- NFR-2: Pages load in 2 seconds\n"
+        self.assertEqual([c.id for c in parse_criteria(doc)], ["FR-001", "NFR-2"])
+
 
 class PairTests(unittest.TestCase):
     def test_pairs_by_id_text_and_similarity(self):

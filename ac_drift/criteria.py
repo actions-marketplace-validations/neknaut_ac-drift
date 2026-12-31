@@ -25,7 +25,7 @@ _FENCE = re.compile(r"^\s*(```|~~~)")
 _HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.*\S)\s*$")
 _BULLET = re.compile(r"^(\s*)(?:[-*+•]|\d{1,3}[.)])\s+(?:\[[ xX]\]\s+)?(.*\S)\s*$")
 _ID = re.compile(
-    r"^\s*(?:\*\*|__)?\[?((?:AC|SC|REQ|R|US|TC)[-_ .]?\d+(?:\.\d+)*[a-z]?)\]?(?:\*\*|__)?"
+    r"^\s*(?:\*\*|__)?\[?((?:AC|SC|REQ|R|US|TC|NFR|FR)[-_ .]?\d+(?:\.\d+)*[a-z]?)\]?(?:\*\*|__)?"
     r"\s*(?:[:.)\-–—]|(?=\s))\s*(?:\*\*|__)?\s*(.*)$",
     re.I,
 )
@@ -34,6 +34,9 @@ _GHERKIN_BREAK = re.compile(r"^\s*(?:feature|rule|background|tính năng)\s*:", 
 # "**AC2:**" is bold text, not a "* " step.
 _STEP = re.compile(r"^\s*(?:(?:given|when|then|and|but)\b|\*(?!\*)|\|)\s*", re.I)
 _COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.S)
+# Stands where a section starts, when a document is cut down to its criteria sections. It is
+# blank to strip() and no line break to splitlines().
+SECTION_BREAK = "\x1f"
 _RULE = re.compile(r"^\s*(?:=+|-{2,}|(?:[-*_]\s*){3,})\s*$")
 _TABLE_RULE = re.compile(r"^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$")
 _CELL_SPLIT = re.compile(r"(?<!\\)\|")
@@ -128,6 +131,9 @@ def parse_criteria(document: str) -> List[Criterion]:
 
     for no, line in enumerate(lines, 1):
         if no - 1 <= front_matter:
+            continue
+        if line == SECTION_BREAK:  # nothing carries over from the section before it
+            cur, item, header, in_paragraph = None, None, None, False
             continue
         if _FENCE.match(line):
             continue

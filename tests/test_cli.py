@@ -202,3 +202,16 @@ class CliTests(unittest.TestCase):
             shutil.rmtree(os.path.join(tmp, "docs"))
             _, out = run("--ac", moved, "--head", "HEAD", "--repo", tmp, "--format", "json")
             self.assertEqual(json.loads(out)["criteria"], [])
+
+    def test_a_change_in_a_later_criteria_section_is_found(self):
+        story = ("# Checkout\n## Story 1\n### Acceptance criteria\n- Orders from $50 get free shipping.\n"
+                 "## Story 2\n### Acceptance criteria\n- Orders from ${} get a gift.\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = []
+            for name, value in (("old.md", "80"), ("new.md", "90")):
+                paths.append(os.path.join(tmp, name))
+                with open(paths[-1], "w", encoding="utf-8") as fh:
+                    fh.write(story.format(value))
+            _, out = run(*paths, "--repo", DEMO, "--format", "json")
+        changed = [(c["status"], c["new_line"]) for c in json.loads(out)["criteria"]]
+        self.assertEqual(changed, [("changed", 7)])

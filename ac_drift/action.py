@@ -19,6 +19,7 @@ from typing import List, Optional, Sequence, Tuple
 
 from .analyze import CONFIDENCE, Change, Finding, Result, analyze_history, best_by_test
 from .cli import InputError, _git, _read, git_show
+from .criteria import parse_criteria
 from .github import GitHubError, earlier_texts, find_section, issue_revisions, select_sections, upsert_comment
 from .report import Locate, _place, fit, render_markdown
 
@@ -101,6 +102,11 @@ def _issue_history(number: int, before: str, after: str) -> List[str]:
             print(f"::warning::ac-drift could not read the edit history of #{number}, "
                   f"comparing with the previous version only: {exc}")
     return olds
+
+
+def _criteria(document: str) -> List[Tuple[Optional[str], str]]:
+    """What a document says, leaving aside on which lines it says it."""
+    return [(c.id, c.text) for c in parse_criteria(document)]
 
 
 def _distinct(texts: Sequence[str]) -> List[str]:
@@ -253,7 +259,7 @@ def main() -> int:
             except ValueError as exc:
                 print(f"::error::ac-drift: {label}: {exc}")
                 return 2
-        if mode == "issue" and olds[0].strip() == new.strip():
+        if mode == "issue" and _criteria(olds[0]) == _criteria(new):
             print(f"ac-drift: the criteria in {label} did not change in this edit")
             continue
         olds = _distinct(olds)

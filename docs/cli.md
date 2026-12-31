@@ -14,7 +14,7 @@ ac-drift --issue OWNER/REPO#N [--issue-old WHICH] [options]
 | `--ac FILE` | a file tracked in git; the old version comes from `--base` (default `HEAD`), the new one from the working tree or `--head REF` |
 | `--issue REF` | a GitHub issue or pull request (`owner/repo#42`, or the URL from the browser) and its edit history |
 | `--issue-old WHICH` | `all` (default: every earlier version), `previous` (the version before the last edit), `first`, or a date such as `2026-12-01` |
-| `--section HEADING` | read only the part under this heading; by default an "Acceptance criteria" heading is used when both versions have one |
+| `--section HEADING` | read only what is under headings with this name (those that start with it when none says just that); by default the "Acceptance criteria" sections are read when both versions have one |
 
 `--issue` needs a token: `GITHUB_TOKEN` or `GH_TOKEN`, or a signed-in GitHub CLI
 (`gh auth login`). For GitHub Enterprise set `GITHUB_API_URL`.

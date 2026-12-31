@@ -95,7 +95,7 @@ ac-drift --ac docs/checkout.md --base origin/main --fail-on medium
 | `--ac FILE --base REF [--head REF]` | read the old (and optionally new) version from git |
 | `--issue OWNER/REPO#N` | read a GitHub issue or PR body and its edit history (uses `GITHUB_TOKEN` or `gh`) |
 | `--issue-old all\|previous\|first\|DATE` | which earlier version of the issue to compare with (default `all`) |
-| `--section HEADING` | only read the part under this heading |
+| `--section HEADING` | only read what is under headings with this name |
 | `--format text\|md\|json` | output format |
 | `--color auto\|always\|never` | colour the text report (default `auto`: in a terminal, unless `NO_COLOR` is set) |
 | `--min-confidence low\|medium\|high` | hide weaker findings (default `medium`) |
@@ -107,8 +107,8 @@ ac-drift --ac docs/checkout.md --base origin/main --fail-on medium
 
 Anything readable works: bullets, numbered lists, `AC1:` lines, `## AC1` headings, tables,
 paragraphs, or Gherkin `Scenario:` blocks. Old and new are paired by ID and wording, so
-inserting a criterion and renumbering the rest is fine. If the document has an "Acceptance criteria" heading (or
-"Definition of done"), only that part is read, so the rest of an issue can change freely.
+inserting a criterion and renumbering the rest is fine. If the document has "Acceptance criteria" headings (or
+"Definition of done"), only those parts are read, so the rest of an issue can change freely.
 
 ## What it catches
 

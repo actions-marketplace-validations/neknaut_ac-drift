@@ -15,6 +15,7 @@ import urllib.request
 from datetime import datetime, timezone
 from typing import Any, List, Optional, Tuple
 
+from .criteria import _COMMENT, SECTION_BREAK
 from .text import fold
 
 COMMENT_MARKER = "<!-- ac-drift -->"
@@ -199,11 +200,15 @@ _CRITERION_RE = re.compile(r"^(?:ac|sc|req|r|us|tc|scenario)[-_ .]?\d", re.I)
 _BOLD_LEVEL = 7
 
 # Tried in order, so "Definition of done" is only used when nothing is called acceptance criteria.
-_AC_TITLES = (
-    re.compile(r"\bacceptance criteri(?:a|on)\b|\btieu chi (?:chap nhan|nghiem thu)\b|\bdieu kien chap nhan\b"),
-    re.compile(r"^(?:acceptance|acs?)$"),
-    re.compile(r"^definition of done\b"),
+_AC_TITLES = (  # headings in the first group win over those in the next one
+    (re.compile(r"\bacceptance criteri(?:a|on)\b|\btieu chi (?:chap nhan|nghiem thu)\b|\bdieu kien chap nhan\b"),
+     re.compile(r"^(?:acceptance|acs?)$")),
+    (re.compile(r"^definition of done\b"),),
 )
+# What may stand around the words in a heading that is about the criteria, not merely about
+# criteria in general: "Story 2: ACs", "US-12 acceptance criteria", "Acceptance criteria - refunds".
+_BEFORE_TITLE = re.compile(r"(?:[-–—:|(\[]|^(?:user )?(?:story|us|feature|epic)\s*#?[\w.-]*\d[\w.-]*)$")
+_AFTER_TITLE = re.compile(r"[-–—:|(\[]|(?:for|of|cho)\b")
 
 
 def _title(text: str) -> str:
@@ -239,34 +244,55 @@ def _headings(lines: List[str]) -> List[Tuple[int, int, str, bool]]:
     return out
 
 
-def find_section(text: str, wanted: Optional[str] = None) -> Optional[str]:
-    """The text under the acceptance-criteria heading, or None if there is no such heading.
+def _about(pattern: "re.Pattern[str]", title: str) -> bool:
+    """"Refunds: acceptance criteria" is about them; "How we write acceptance criteria" is not."""
+    m = pattern.search(title)
+    if not m:
+        return False
+    before, after = title[:m.start()].rstrip(), title[m.end():].lstrip()
+    return (not before or bool(_BEFORE_TITLE.search(before))) and (not after or bool(_AFTER_TITLE.match(after)))
 
-    ``wanted`` picks a heading by name; without it, the heading that looks most like
-    "Acceptance criteria" (in English or Vietnamese) is used. Markdown, HTML, bold-line and
-    "Acceptance criteria:" headings count, with or without an emoji or number in front.
-    """
-    lines = text.splitlines()
-    headings = _headings(lines)
+
+def _matching(headings: List[Tuple[int, int, str, bool]], wanted: Optional[str]) -> List[int]:
+    """Positions in ``headings`` of those that introduce the criteria."""
+    found: List[int] = []
     if wanted:
-        if not _title(wanted):
-            return None
-        patterns: Tuple["re.Pattern[str]", ...] = (re.compile(r"^" + re.escape(_title(wanted))),)
+        title = _title(wanted)
+        hits = [pos for pos, h in enumerate(headings) if title and h[2].startswith(title)]
+        found = [pos for pos in hits if headings[pos][2] == title] or hits
     else:
-        patterns = _AC_TITLES
-    for pattern in patterns:
-        matches = [(pos, h) for pos, h in enumerate(headings) if h[2] and pattern.search(h[2])]
-        if not matches:
-            continue
-        # A heading that says just that beats one that mentions it; "...criteria:" lines come last.
-        pos, (start, level, _, _) = min(
-            matches, key=lambda m: (not pattern.fullmatch(m[1][2]), m[1][3], m[0]))
-        for end, other, name, plain in headings[pos + 1:]:
-            # "Orders:" or "**AC2**" inside the section are part of it, not the next section.
-            if other <= level and not plain and not _CRITERION_RE.match(name):
-                return "\n".join(lines[start + 1:end])
-        return "\n".join(lines[start + 1:])
-    return None
+        for patterns in _AC_TITLES:
+            hits = [pos for pos, h in enumerate(headings) if any(p.search(h[2]) for p in patterns)]
+            if hits:
+                # A heading that is about the criteria beats one that merely mentions them.
+                found = [pos for pos in hits if any(_about(p, headings[pos][2]) for p in patterns)] or hits
+                break
+    return [pos for pos in found if not headings[pos][3]] or found  # "...criteria:" lines come last
+
+
+def find_section(text: str, wanted: Optional[str] = None) -> Optional[str]:
+    """The text under the acceptance-criteria headings, or None if there is no such heading.
+
+    Every such section is read (a file may hold several stories), and lines keep their numbers:
+    what is outside the sections is blank. ``wanted`` picks headings by name; without it, those
+    that look like "Acceptance criteria" (in English or Vietnamese) are used. Markdown, HTML,
+    bold-line and "Acceptance criteria:" headings count, with or without an emoji or number in
+    front.
+    """
+    lines = _COMMENT.sub(lambda m: "\n" * m.group(0).count("\n"), text).splitlines()
+    headings = _headings(lines)
+    matches = _matching(headings, wanted)
+    if not matches:
+        return None
+    out = [""] * len(lines)
+    for pos in matches:
+        start, level, _, _ = headings[pos]
+        # "Orders:" or "**AC2**" inside the section are part of it, not the next section.
+        end = next((line for line, other, name, plain in headings[pos + 1:]
+                    if other <= level and not plain and not _CRITERION_RE.match(name)), len(lines))
+        out[start] = SECTION_BREAK
+        out[start + 1:end] = lines[start + 1:end]
+    return "\n".join(out)
 
 
 def select_section(text: str, wanted: Optional[str] = None) -> str:
