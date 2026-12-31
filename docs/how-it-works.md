@@ -35,8 +35,9 @@ Some rules change without losing a value. ac-drift also notes:
 
 ## 2. Tests
 
-Test files are found by name (`test_*.py`, `*_test.go`, `*.test.ts`, `*Test.java`,
-`*_spec.rb`, `*_test.exs`, `*_test.cc`, `*.feature` …) or by folder (`tests/`, `spec/`, `__tests__/` …).
+Test files are found by name (`test_*.py`, `tests.py`, `*_test.go`, `*.test.ts`, `*.cy.tsx`,
+`*Test.java`, `*_spec.rb`, `*_test.exs`, `*_test.cc`, `*.feature` …) or by folder (`tests/`,
+`spec/`, `__tests__/` …). "test" has to be a whole part of the name: `ab_testing.py` is not one.
 Rust source files are read when they hold a `#[cfg(test)]` module, and then only that module.
 Test data counts too: JSON, YAML, CSV, TSV and TOML files in a `fixtures/`, `testdata/` or
 `cases/` folder, and Jest snapshots in `__snapshots__/`, each as one unit named "(data) file".
@@ -51,9 +52,10 @@ Go `func Test*`, methods annotated with `@Test`, `[Fact]`, `#[test]` and similar
 Lines outside any test form one extra unit, "(module level)", for shared constants and
 fixtures. `conftest.py` files are scanned too, wherever they are.
 
-For every line it extracts numeric literals (`1_500`, `1.5e3`, `1500L`), products of literals
-(`30 * 60`, `5 * 1024 * 1024`), string literals,
-and numbers written inside strings (`'Free shipping over $1.5k'`). A line is *strong* when
+For every line it extracts numeric literals (`1_500`, `1.5e3`, `1500L`, `50u32`), products of
+literals (`30 * 60`, `5 * 1024 * 1024`), string literals,
+and numbers written inside strings (`'Free shipping over $1.5k'`). Comments do not count (`#`,
+`//` and `/* … */` on one line), except PHPUnit's `@testWith` data. A line is *strong* when
 it is an assertion (`assert`, `expect`, `toBe`, `assertEquals`, `t.Errorf` …) or test data
 (decorators, annotations, Gherkin `Then` steps and tables, and rows of a table-driven test
 such as `{50, 0},` or `(50, 0),` that hold nothing but literals).

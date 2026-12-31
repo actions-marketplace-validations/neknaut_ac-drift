@@ -193,3 +193,12 @@ class CliTests(unittest.TestCase):
                 run("--ac", os.path.join(tmp, "stroy.md"), "--head", "HEAD", "--repo", tmp)
             self.assertEqual(stop.exception.code, 2)
             self.assertIn("neither", err.getvalue())
+            # A folder that is gone from the checkout does not hide what git has in it.
+            os.makedirs(os.path.join(tmp, "docs"))
+            moved = os.path.join(tmp, "docs", "story.md")
+            shutil.copy(story, moved)
+            git("add", ".")
+            git("-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "docs")
+            shutil.rmtree(os.path.join(tmp, "docs"))
+            _, out = run("--ac", moved, "--head", "HEAD", "--repo", tmp, "--format", "json")
+            self.assertEqual(json.loads(out)["criteria"], [])

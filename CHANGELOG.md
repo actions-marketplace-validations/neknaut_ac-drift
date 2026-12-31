@@ -6,6 +6,42 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The GitHub Action's `include` input adds files to the built-in test detection, as its
+  documentation says. Before, it replaced the detection. `--include` on the command line still
+  replaces it.
+- A renumbered criterion is named by its new ID, with the old one beside it ("AC4 (was AC3)"),
+  and the JSON has `was`. Before, the report could show two sections called "AC3".
+- The summary and the Action's `findings` and `high` outputs count tests: a test flagged for two
+  criteria is one.
+
+### Fixed
+
+- A `repo` folder or a file in `ac-files` that did not exist passed silently, so `fail-on` never
+  stopped anything, and so did `--ac` with a misspelled file and `--head`. It is an error now
+  (a warning when other listed files exist).
+- A criteria file that was new since the base was compared as a whole document, not by its
+  "Acceptance criteria" section.
+- `**AC2:** …` lines were merged into the criterion above them.
+- A document that starts with a horizontal rule lost the criteria up to the next one.
+- "30 percent" and Vietnamese "12 tháng" and "5 năm" are read as a percentage and a time span,
+  "chi tiết" is no longer a negation, and a glossary phrase inside a longer one no longer adds
+  its own words.
+- A new value written like `1.5k` is suggested as `1k`, not `1.0k`.
+- Rust typed literals (`50u32`, `5_000_i64`) were not read.
+- Values in one-line `/* */` comments, quoted text in trailing comments, and numbers in Gherkin
+  comments and tags were reported.
+- `ab_testing.py`, `user_testimonials.ts` and `cart.spectrum.ts` were scanned as tests, while
+  Django's `tests.py`, Rust's `tests.rs` and Cypress `*.cy.tsx` files were not found.
+- A Rust file added with `--include` was skipped unless it had a `#[cfg(test)]` module.
+- A backticked Kotlin name with a bracket in it crashed the run or swallowed the tests after it.
+- A comment between a decorator and its `def` detached the decorator, `@CsvSource({"49,5"})`
+  was read as 49.5, and `ac-drift: ignore` above a Gherkin scenario's tags did nothing.
+- A glossary with a value that is not text ended in a traceback.
+- `--issue` refused URLs ending in `#issuecomment-…`, `?…` or `/files`.
+- Markdown from the command line showed a `__tests__` folder in bold.
+
 ## [0.6.0] - 2026-12-30
 
 ### Added

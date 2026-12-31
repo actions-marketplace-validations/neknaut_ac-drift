@@ -110,12 +110,14 @@ def git_show(ref: str, path: str) -> Optional[str]:
     """File contents at ``ref``; None if the file was not there."""
     abspath = os.path.abspath(path)
     folder = os.path.dirname(abspath)
+    while not os.path.isdir(folder) and folder != os.path.dirname(folder):
+        folder = os.path.dirname(folder)  # removed from the checkout, or misspelled
     # Ask git where the folder sits in the repo instead of comparing paths ourselves:
     # symlinks and Windows short names (RUNNER~1) make path arithmetic unreliable.
     prefix = _git(["rev-parse", "--show-prefix"], folder)
     if prefix.returncode != 0:
         raise InputError(f"{path} is not inside a git repository")
-    rel = prefix.stdout.decode().strip() + os.path.basename(abspath)
+    rel = prefix.stdout.decode().strip() + os.path.relpath(abspath, folder).replace(os.sep, "/")
     # A commit missing from a shallow clone looks like a file missing from the commit ("exists on
     # disk, but not in ..."), so make sure the commit is there before trusting that answer.
     if not _has_commit(ref, folder) and not (_fetch_missing(ref, folder) and _has_commit(ref, folder)):
