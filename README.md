@@ -247,7 +247,14 @@ The plugin brings the scanner with it, so there is nothing else to install (Pyth
 It has a hook, which reports stale tests right after Claude edits a spec, and a skill, which
 has Claude run the scanner, open every flagged test, decide whether it is really stale and
 propose the fix, also where text matching cannot see, such as values computed from
-constants. To use only the skill, copy [`skills/ac-drift`](https://github.com/neknaut/ac-drift/tree/main/skills/ac-drift) into
+constants.
+
+The plugin works on your machine. The hook and the skill run the bundled scanner, which reads
+your spec and test files and asks `git` for the earlier version; it writes no files and sends
+nothing. The one exception is `--issue`, which reads that issue and its edit history from
+api.github.com, using `GITHUB_TOKEN`, `GH_TOKEN` or your `gh` login.
+
+To use only the skill, copy [`skills/ac-drift`](https://github.com/neknaut/ac-drift/tree/main/skills/ac-drift) into
 `.claude/skills/` and install the scanner as above.
 
 **[Spec Kit](https://github.com/neknaut/ac-drift/blob/main/integrations/spec-kit/README.md)**, **Codex, Cursor, Copilot** (an `AGENTS.md`
