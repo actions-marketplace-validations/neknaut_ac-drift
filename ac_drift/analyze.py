@@ -471,14 +471,14 @@ def _squash(text: str) -> str:
     return re.sub(r"[^a-z0-9]", "", text.lower())
 
 
-def _prune_flood(ch: Change, found: List[Tuple[Finding, Unit]], units: Sequence[Unit]) -> int:
+def _prune_flood(ch: Change, found: List[Tuple[Finding, Unit]], units: Sequence[Unit]) -> List[Finding]:
     """A common value (exit code 0, "http") in a large suite matches hundreds of tests. Then only
     those keep medium or above that something else ties to this rule: a word of it that few tests
     use, an identifier it names (URLField, no_args_is_help) or two of its words in the test's name.
-    Returns how many were lowered."""
+    Returns those it lowered."""
     shown = [(f, u) for f, u in found if f.score >= MEDIUM]
     if len(shown) <= FLOOD:
-        return 0
+        return []
     common = max(FLOOD, len(units) // 20)
     subject = ch.context - ch.string_words  # the value itself is what every one of these tests has
     rare = {w for w in subject if sum(w in u.tokens for u in units) <= common}
@@ -492,10 +492,10 @@ def _prune_flood(ch: Change, found: List[Tuple[Finding, Unit]], units: Sequence[
         if not any(n in source for n in names):
             loose.append(f)
     if len(loose) == len(shown):
-        return 0  # nothing is tied any closer: hiding all of them would hide the real one too
+        return []  # nothing is tied any closer: hiding all of them would hide the real one too
     for f in loose:
         f.score, f.confidence = MEDIUM - 1, "low"
-    return len(loose)
+    return loose
 
 
 def _untested(ch: Change, values: Set[float], strings: List[Tuple[str, str]]) -> List[str]:
@@ -560,11 +560,14 @@ def analyze_history(old_texts: Sequence[str], new_text: str, root: str = ".", *,
     seen_hits: Set[Tuple[str, str, int, str, str]] = set()
     report: List[Change] = []
     for index, changes in enumerate(versions):
+        hidden: Set[Tuple[str, str, int, str, str]] = set()
         for ch in changes:
             if ch.old is not None:
                 scored = [(f, u) for f, u in ((_score(ch, u), u) for u in units if not u.ignored) if f]
-                demoted = _prune_flood(ch, scored, units)
-                ch.demoted = demoted if floor > CONFIDENCE["low"] else 0
+                lowered = _prune_flood(ch, scored, units)
+                if floor > CONFIDENCE["low"]:
+                    ch.demoted = len(lowered)
+                    hidden.update(*(_hit_keys(f) for f in lowered))  # an older version must not bring them back
                 found = [f for f, _ in scored if CONFIDENCE[f.confidence] >= floor]
                 found.sort(key=lambda f: (-f.score, f.path, f.line))
                 ch.findings = found
@@ -573,13 +576,14 @@ def analyze_history(old_texts: Sequence[str], new_text: str, root: str = ".", *,
             if index:
                 ch.earlier = True
                 ch.findings = [f for f in ch.findings if not _hit_keys(f) <= seen_hits]
-                ch.untested = []  # listed for the latest edit only; long histories get noisy
+                ch.untested, ch.demoted = [], 0  # listed for the latest edit only; long histories get noisy
                 if not ch.findings:
                     continue
             report.append(ch)
         for ch in changes:
             for f in ch.findings:
                 seen_hits |= _hit_keys(f)
+        seen_hits |= hidden
 
     tests = sum(1 for u in units if not u.name.startswith("("))
     ignored = sum(1 for u in units if u.ignored)
