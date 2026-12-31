@@ -142,7 +142,8 @@ def build_parser() -> argparse.ArgumentParser:
                "  ac-drift story-v1.md story-v2.md --repo .\n"
                "  git show main:docs/checkout.md | ac-drift - docs/checkout.md\n"
                "  ac-drift --ac docs/checkout.md --base origin/main --format md\n"
-               "  ac-drift --issue acme/shop#42 --repo .",
+               "  ac-drift --issue acme/shop#42 --repo .\n"
+               "  ac-drift --hook pre-commit specs/login/spec.md   (see docs/agents.md)",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     p.add_argument("old", nargs="?", help="file with the old acceptance criteria (- reads standard input)")
@@ -177,6 +178,12 @@ def main(argv: Optional[List[str]] = None) -> int:
             stream.reconfigure(encoding="utf-8")  # type: ignore[attr-defined]
         except (AttributeError, ValueError):
             pass
+
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if any(a == "--hook" or a.startswith("--hook=") for a in argv):
+        from .hook import main as hook_main  # imported here: the hook uses this module
+
+        return hook_main(argv)
 
     parser = build_parser()
     args = parser.parse_args(argv)
