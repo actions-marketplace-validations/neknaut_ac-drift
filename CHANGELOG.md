@@ -16,9 +16,9 @@ All notable changes are listed here. The format follows
   are stale (`AC_DRIFT_HOOK=off` turns this off). The plugin runs its own copy of ac-drift, so
   nothing else has to be installed; it needs Python 3.10 or newer.
 - A Spec Kit extension (`ac-drift-spec-kit.zip` on the release), a pre-commit hook and, in
-  [docs/agents.md](docs/agents.md), a setup for agents that read `AGENTS.md`.
+  [docs/agents.md](https://github.com/neknaut/ac-drift/blob/main/docs/agents.md), a setup for agents that read `AGENTS.md`.
 - `python benchmark/releases.py` measures ac-drift on behaviour changes between releases of
-  Django, Werkzeug and Click; the results are in [how-it-works](docs/how-it-works.md#on-real-releases).
+  Django, Werkzeug and Click; the results are in [how-it-works](https://github.com/neknaut/ac-drift/blob/main/docs/how-it-works.md#on-real-releases).
 
 ### Changed
 
