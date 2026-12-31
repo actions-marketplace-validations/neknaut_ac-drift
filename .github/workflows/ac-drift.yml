@@ -1,7 +1,8 @@
 name: ac-drift
 
 # ac-drift on its own issues: edit the "Acceptance criteria" section of an issue and the
-# tests of examples/shipping are checked against the change.
+# tests of examples/shipping are checked against the change. Example:
+# https://github.com/neknaut/ac-drift/issues/36
 on:
   issues:
     types: [edited]
